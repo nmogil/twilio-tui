@@ -1,8 +1,10 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { CallList } from "./call-list";
 import { DialerPanel } from "./dialer-panel";
+import { VoiceStatusBar } from "./voice-status-bar";
 import { HOLD_MUSIC_TWIML } from "../constants";
 import type { TwilioCall, TwilioPhoneNumber, FocusZone, CallUpdateParams } from "../types";
+import type { VoiceStatus } from "../voice/voice-server";
 
 const ACTIVE_STATUSES = new Set(["ringing", "in-progress", "queued"]);
 
@@ -18,6 +20,17 @@ interface CallsViewProps {
   onUpdateCall: (sid: string, params: CallUpdateParams) => void;
   updatingCall: boolean;
   updateCallError: string | null;
+  voiceStatus: VoiceStatus;
+  voicePublicUrl: string | null;
+  outboundTwimlUrl: string | null;
+  voiceActiveCallSid: string | null;
+  voiceParkedCallSid: string | null;
+  voiceMuted: boolean;
+  voiceError: string | null;
+  onVoiceStart: () => void;
+  onVoiceStop: () => void;
+  onVoiceToggleMute: () => void;
+  onVoiceSwap: () => void;
 }
 
 export function CallsView({
@@ -32,7 +45,19 @@ export function CallsView({
   onUpdateCall,
   updatingCall,
   updateCallError,
+  voiceStatus,
+  voicePublicUrl,
+  outboundTwimlUrl,
+  voiceActiveCallSid,
+  voiceParkedCallSid,
+  voiceMuted,
+  voiceError,
+  onVoiceStart,
+  onVoiceStop,
+  onVoiceToggleMute,
+  onVoiceSwap,
 }: CallsViewProps) {
+  const voiceReady = voiceStatus === "ready" || voiceStatus === "in-call";
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [heldCallSids, setHeldCallSids] = useState<Set<string>>(new Set());
   // Track original TwiML URLs for calls we initiated, so we can resume them
@@ -109,26 +134,46 @@ export function CallsView({
   );
 
   return (
-    <box style={{ flexDirection: "row", flexGrow: 1 }}>
-      <CallList
-        calls={sortedCalls}
-        loading={callsLoading}
-        error={callsError}
-        focused={zone === "call-list"}
-        selectedIndex={selectedIndex}
-        onSelectedIndexChange={setSelectedIndex}
-        heldCallSids={heldCallSids}
-        onEndCall={handleEndCall}
-        onHoldCall={handleHoldCall}
-        onResumeCall={handleResumeCall}
+    <box style={{ flexDirection: "column", flexGrow: 1 }}>
+      <VoiceStatusBar
+        status={voiceStatus}
+        publicUrl={voicePublicUrl}
+        activeCallSid={voiceActiveCallSid}
+        parkedCallSid={voiceParkedCallSid}
+        muted={voiceMuted}
+        error={voiceError}
+        focused={zone === "voice-control"}
+        onStart={onVoiceStart}
+        onStop={onVoiceStop}
+        onToggleMute={onVoiceToggleMute}
+        onSwap={onVoiceSwap}
       />
-      <DialerPanel
-        phoneNumbers={phoneNumbers}
-        zone={zone}
-        calling={calling}
-        callError={callError || updateCallError}
-        onCall={handleCall}
-      />
+      <box style={{ flexDirection: "row", flexGrow: 1 }}>
+        <CallList
+          calls={sortedCalls}
+          loading={callsLoading}
+          error={callsError}
+          focused={zone === "call-list"}
+          selectedIndex={selectedIndex}
+          onSelectedIndexChange={setSelectedIndex}
+          heldCallSids={heldCallSids}
+          onEndCall={handleEndCall}
+          onHoldCall={handleHoldCall}
+          onResumeCall={handleResumeCall}
+          bridgedCallSid={voiceActiveCallSid}
+          muted={voiceMuted}
+          onToggleMute={onVoiceToggleMute}
+        />
+        <DialerPanel
+          phoneNumbers={phoneNumbers}
+          zone={zone}
+          calling={calling}
+          callError={callError || updateCallError}
+          onCall={handleCall}
+          voiceReady={voiceReady}
+          outboundTwimlUrl={outboundTwimlUrl}
+        />
+      </box>
     </box>
   );
 }

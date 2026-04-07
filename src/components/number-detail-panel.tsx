@@ -12,6 +12,8 @@ interface NumberDetailPanelProps {
     sid: string,
     updates: { friendlyName?: string; voiceUrl?: string; smsUrl?: string }
   ) => void;
+  inboundTwimlUrl?: string | null;
+  voiceReady?: boolean;
 }
 
 export function NumberDetailPanel({
@@ -20,6 +22,8 @@ export function NumberDetailPanel({
   updating,
   updateError,
   onUpdate,
+  inboundTwimlUrl = null,
+  voiceReady = false,
 }: NumberDetailPanelProps) {
   const [friendlyName, setFriendlyName] = useState("");
   const [voiceUrl, setVoiceUrl] = useState("");
@@ -43,9 +47,26 @@ export function NumberDetailPanel({
     onUpdate(number.sid, { friendlyName, voiceUrl, smsUrl });
   }, [updating, number, friendlyName, voiceUrl, smsUrl, onUpdate]);
 
+  const canBind = voiceReady && !!inboundTwimlUrl && !!number && !updating;
+  const listFocused = zone === "number-list";
+
   useKeyboard((key) => {
-    if (key.name === "return" && key.ctrl) {
+    if (key.name === "return" && key.ctrl && panelActive) {
       handleUpdate();
+      return;
+    }
+    // Bind voice URL: active when the user is on the number list,
+    // so they can select a number and press `b` without entering
+    // the detail panel inputs.
+    if (
+      key.name === "b" &&
+      listFocused &&
+      canBind &&
+      number &&
+      inboundTwimlUrl
+    ) {
+      setVoiceUrl(inboundTwimlUrl);
+      onUpdate(number.sid, { voiceUrl: inboundTwimlUrl });
     }
   });
 
@@ -143,7 +164,9 @@ export function NumberDetailPanel({
         {updating && <text fg={colors.yellow}>Updating...</text>}
         {updateError && <text fg={colors.red}>Error: {updateError}</text>}
         {!updating && !updateError && (
-          <text fg={colors.fgDark}>Ctrl+Enter to save</text>
+          <text fg={colors.fgDark}>
+            Ctrl+Enter to save{canBind ? " | b: bind to voice" : ""}
+          </text>
         )}
       </box>
     </box>

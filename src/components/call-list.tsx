@@ -16,6 +16,9 @@ interface CallListProps {
   onEndCall?: (sid: string) => void;
   onHoldCall?: (sid: string) => void;
   onResumeCall?: (sid: string) => void;
+  bridgedCallSid?: string | null;
+  muted?: boolean;
+  onToggleMute?: () => void;
 }
 
 export function CallList({
@@ -29,6 +32,9 @@ export function CallList({
   onEndCall,
   onHoldCall,
   onResumeCall,
+  bridgedCallSid = null,
+  muted = false,
+  onToggleMute,
 }: CallListProps) {
   const selectedCall = calls[selectedIndex] ?? null;
   const selectedIsActive = selectedCall
@@ -50,6 +56,13 @@ export function CallList({
       } else {
         onHoldCall?.(selectedCall.sid);
       }
+    } else if (
+      key.name === "m" &&
+      selectedCall &&
+      bridgedCallSid &&
+      selectedCall.sid === bridgedCallSid
+    ) {
+      onToggleMute?.();
     }
   });
 
@@ -133,13 +146,16 @@ export function CallList({
               call={c}
               selected={i === selectedIndex}
               held={heldCallSids.has(c.sid)}
+              bridged={bridgedCallSid !== null && c.sid === bridgedCallSid}
             />
           </box>
         ))}
       </scrollbox>
       {focused && selectedIsActive && (
         <text fg={colors.fgDark}>
-          {"e:end | h:hold/resume"}
+          {selectedCall && bridgedCallSid && selectedCall.sid === bridgedCallSid
+            ? `e:end | h:hold/resume | m:mute${muted ? " [MUTED]" : ""}`
+            : "e:end | h:hold/resume"}
         </text>
       )}
     </box>

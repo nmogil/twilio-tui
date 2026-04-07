@@ -5,6 +5,7 @@ interface CallRowProps {
   call: TwilioCall;
   selected: boolean;
   held?: boolean;
+  bridged?: boolean;
 }
 
 const ACTIVE_STATUSES = new Set(["ringing", "in-progress", "queued"]);
@@ -39,7 +40,7 @@ function formatDuration(duration: string | null): string {
   return `${s}s`;
 }
 
-export function CallRow({ call, selected, held }: CallRowProps) {
+export function CallRow({ call, selected, held, bridged }: CallRowProps) {
   const isInbound = call.direction.includes("inbound");
   const isActive = ACTIVE_STATUSES.has(call.status);
   const arrow = isInbound ? "\u2190" : "\u2192";
@@ -54,8 +55,16 @@ export function CallRow({ call, selected, held }: CallRowProps) {
     ? (CALL_STATUS_COLORS[call.status] ?? colors.fg)
     : colors.fgDark;
 
-  const statusDisplay = held ? "[HOLD]" : call.status;
-  const statusDisplayColor = held ? colors.magenta : statusColor;
+  const statusDisplay = held
+    ? "[HOLD]"
+    : bridged
+      ? "[BRIDGED]"
+      : call.status;
+  const statusDisplayColor = held
+    ? colors.magenta
+    : bridged
+      ? colors.blue
+      : statusColor;
 
   return (
     <box

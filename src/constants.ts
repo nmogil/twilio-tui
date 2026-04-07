@@ -29,7 +29,7 @@ export const TABS: { id: TabId; label: string }[] = [
 export const FOCUS_ORDERS: Record<string, FocusZone[]> = {
   messages: ["tabs", "conversation-list", "thread-view", "reply-textarea"],
   "messages-compose": ["tabs", "from-select", "to-input", "body-textarea"],
-  calls: ["tabs", "call-list", "dialer-from", "dialer-to", "dialer-url"],
+  calls: ["tabs", "voice-control", "call-list", "dialer-from", "dialer-to", "dialer-url"],
   numbers: ["tabs", "number-list", "number-friendly-name", "number-voice-url", "number-sms-url"],
   logs: ["tabs", "log-list", "log-search", "log-detail"],
   account: ["tabs", "profile-list", "account-detail"],
@@ -54,3 +54,10 @@ export const MAX_LOGS = 50;
 export const MAX_SEARCH_RESULTS = 20;
 export const HOLD_MUSIC_TWIML =
   '<Response><Play loop="0">http://com.twilio.music.classical.s3.amazonaws.com/ith_chopin-702702.mp3</Play></Response>';
+
+// Voice / Media Streams settings
+export const VOICE_DEFAULT_PORT = 8787;
+export const VOICE_DEFAULT_AGENT_ID = "default";
+export const VOICE_FRAME_BYTES = 160; // 20 ms @ 8000Hz μ-law mono
+export const VOICE_JITTER_TARGET_FRAMES = 4; // ~80 ms
+export const VOICE_JITTER_MAX_FRAMES = 12;

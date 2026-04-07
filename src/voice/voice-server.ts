@@ -1,0 +1,343 @@
+// voice-server.ts — composition root for the softphone.
+//
+// Owns:
+//  - one Bun.serve instance (HTTP TwiML + WebSocket Media Stream)
+//  - one AudioDevice (sox playback + capture subprocesses)
+//  - one StreamBridge (per-call session)
+//  - optionally a cloudflared Tunnel
+//
+// Exposes a module-singleton `voiceServer` consumed by use-voice.ts.
+
+import { AudioDevice } from "./audio-device";
+import { StreamBridge, type WsData } from "./stream-bridge";
+import { createCloudflaredTunnel, type Tunnel } from "./tunnel";
+import {
+  twimlConnectStream,
+  twimlParkConference,
+  twimlReject,
+  DEFAULT_HOLD_MUSIC_TWIML_URL,
+} from "./twiml-server";
+import { updateCall } from "../twilio/calls";
+import { VOICE_DEFAULT_PORT, VOICE_DEFAULT_AGENT_ID } from "../constants";
+
+export type VoiceStatus =
+  | "stopped"
+  | "starting"
+  | "ready"
+  | "in-call"
+  | "error";
+
+export interface VoiceServerState {
+  status: VoiceStatus;
+  publicUrl: string | null; // https://...
+  wsPublicHost: string | null; // host portion (no scheme)
+  activeCallSid: string | null;
+  parkedCallSid: string | null;
+  muted: boolean;
+  error: string | null;
+}
+
+export interface VoiceServer {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  getState(): VoiceServerState;
+  subscribe(cb: (state: VoiceServerState) => void): () => void;
+  setMuted(m: boolean): void;
+  swapToParked(): Promise<void>;
+  getOutboundTwimlUrl(): string | null;
+  getInboundTwimlUrl(): string | null;
+}
+
+class VoiceServerImpl implements VoiceServer {
+  private state: VoiceServerState = {
+    status: "stopped",
+    publicUrl: null,
+    wsPublicHost: null,
+    activeCallSid: null,
+    parkedCallSid: null,
+    muted: false,
+    error: null,
+  };
+  private subscribers = new Set<(s: VoiceServerState) => void>();
+  private server: Bun.Server<WsData> | null = null;
+  private tunnel: Tunnel | null = null;
+  private audio = new AudioDevice();
+  private bridge = new StreamBridge(this.audio);
+  private agentId = process.env.TWILIO_TUI_AGENT_ID ?? VOICE_DEFAULT_AGENT_ID;
+  private port =
+    Number(process.env.TWILIO_TUI_VOICE_PORT ?? "") || VOICE_DEFAULT_PORT;
+  private signalHandlerInstalled = false;
+
+  constructor() {
+    this.bridge.on("sessionStarted", (s) => {
+      this.update({
+        status: "in-call",
+        activeCallSid: s.callSid,
+        error: null,
+      });
+    });
+    this.bridge.on("sessionEnded", (_s, _reason) => {
+      this.update({
+        status: "ready",
+        activeCallSid: null,
+      });
+    });
+    this.bridge.on("parkRequested", (callSid) => {
+      void this.parkCall(callSid);
+    });
+    this.bridge.on("rejectRequested", (callSid) => {
+      void updateCall(callSid, { twiml: twimlReject() });
+    });
+    this.bridge.on("error", (err) => {
+      this.update({
+        status: "error",
+        error: err.message,
+      });
+    });
+  }
+
+  // ---- public API ----
+
+  getState(): VoiceServerState {
+    return { ...this.state };
+  }
+
+  subscribe(cb: (state: VoiceServerState) => void): () => void {
+    this.subscribers.add(cb);
+    cb(this.getState());
+    return () => {
+      this.subscribers.delete(cb);
+    };
+  }
+
+  setMuted(m: boolean): void {
+    this.bridge.setMuted(m);
+    this.update({ muted: m });
+  }
+
+  getOutboundTwimlUrl(): string | null {
+    if (!this.state.publicUrl) return null;
+    return `${this.state.publicUrl}/voice/outbound`;
+  }
+
+  getInboundTwimlUrl(): string | null {
+    if (!this.state.publicUrl) return null;
+    return `${this.state.publicUrl}/voice/inbound`;
+  }
+
+  async start(): Promise<void> {
+    if (
+      this.state.status === "ready" ||
+      this.state.status === "in-call" ||
+      this.state.status === "starting"
+    ) {
+      return;
+    }
+    this.update({ status: "starting", error: null });
+
+    try {
+      // Resolve public URL.
+      const override = process.env.TWILIO_TUI_PUBLIC_URL;
+      const skipTunnel = process.env.TWILIO_TUI_SKIP_TUNNEL === "1";
+      let publicUrl: string;
+      if (override) {
+        publicUrl = override.replace(/\/+$/, "");
+      } else if (skipTunnel) {
+        throw new Error(
+          "TWILIO_TUI_SKIP_TUNNEL=1 but no TWILIO_TUI_PUBLIC_URL set"
+        );
+      } else {
+        this.tunnel = createCloudflaredTunnel();
+        this.tunnel.on("urlChanged", (next) => {
+          if (typeof next === "string") {
+            this.update({
+              publicUrl: next.replace(/\/+$/, ""),
+              wsPublicHost: hostFromUrl(next),
+            });
+          }
+        });
+        this.tunnel.on("exit", () => {
+          if (this.state.status !== "stopped") {
+            this.update({
+              status: "error",
+              error: "cloudflared exited unexpectedly",
+            });
+          }
+        });
+        publicUrl = (await this.tunnel.start(this.port)).replace(/\/+$/, "");
+      }
+
+      const wsHost = hostFromUrl(publicUrl);
+
+      // Start the local HTTP+WS server.
+      this.server = Bun.serve<WsData>({
+        port: this.port,
+        fetch: (req, server) => this.handleFetch(req, server),
+        websocket: {
+          open: (ws) => this.bridge.handleOpen(ws),
+          message: (ws, msg) => this.bridge.handleMessage(ws, msg),
+          close: (ws) => this.bridge.handleClose(ws),
+        },
+      });
+
+      this.installSignalHandler();
+
+      this.update({
+        status: "ready",
+        publicUrl,
+        wsPublicHost: wsHost,
+        error: null,
+      });
+    } catch (err) {
+      this.update({
+        status: "error",
+        error: (err as Error).message,
+      });
+      // Best-effort teardown of any partial start.
+      try {
+        await this.tunnel?.stop();
+      } catch {
+        /* ignore */
+      }
+      this.tunnel = null;
+      try {
+        this.server?.stop(true);
+      } catch {
+        /* ignore */
+      }
+      this.server = null;
+      throw err;
+    }
+  }
+
+  async stop(): Promise<void> {
+    try {
+      this.server?.stop(true);
+    } catch {
+      /* ignore */
+    }
+    this.server = null;
+
+    try {
+      await this.tunnel?.stop();
+    } catch {
+      /* ignore */
+    }
+    this.tunnel = null;
+
+    try {
+      await this.audio.stop();
+    } catch {
+      /* ignore */
+    }
+
+    this.update({
+      status: "stopped",
+      publicUrl: null,
+      wsPublicHost: null,
+      activeCallSid: null,
+      parkedCallSid: null,
+      error: null,
+    });
+  }
+
+  async swapToParked(): Promise<void> {
+    const parked = this.state.parkedCallSid;
+    if (!parked) return;
+    // End the active call (if any) so the bridge frees up.
+    const active = this.state.activeCallSid;
+    if (active) {
+      this.bridge.endActiveForSwap();
+      await updateCall(active, { status: "completed" }).catch(() => {});
+    }
+    // Pull the parked call back onto the bridge.
+    const wsHost = this.state.wsPublicHost;
+    if (!wsHost) return;
+    const twiml = twimlConnectStream(wsHost, this.agentId);
+    const result = await updateCall(parked, { twiml });
+    if (!result.ok) {
+      this.update({ error: `swap failed: ${result.error}` });
+      return;
+    }
+    this.update({ parkedCallSid: null });
+  }
+
+  // ---- internals ----
+
+  private async parkCall(callSid: string): Promise<void> {
+    if (this.state.parkedCallSid && this.state.parkedCallSid !== callSid) {
+      // Already parking one — reject the third.
+      await updateCall(callSid, { twiml: twimlReject() }).catch(() => {});
+      return;
+    }
+    const twiml = twimlParkConference(callSid, DEFAULT_HOLD_MUSIC_TWIML_URL);
+    const result = await updateCall(callSid, { twiml });
+    if (result.ok) {
+      this.update({ parkedCallSid: callSid });
+    } else {
+      this.update({ error: `park failed: ${result.error}` });
+    }
+  }
+
+  private handleFetch(req: Request, server: Bun.Server<WsData>): Response | undefined {
+    const url = new URL(req.url);
+    const path = url.pathname;
+
+    // WebSocket upgrade for /agent/<id>
+    if (path.startsWith("/agent/")) {
+      const agentId = decodeURIComponent(path.slice("/agent/".length));
+      const ok = server.upgrade(req, { data: { agentId } });
+      if (ok) return undefined;
+      return new Response("upgrade failed", { status: 400 });
+    }
+
+    if (path === "/voice/inbound" || path === "/voice/outbound") {
+      const wsHost = this.state.wsPublicHost;
+      if (!wsHost) {
+        return new Response("voice not ready", { status: 503 });
+      }
+      const xml = twimlConnectStream(wsHost, this.agentId);
+      return new Response(xml, {
+        headers: { "content-type": "text/xml; charset=utf-8" },
+      });
+    }
+
+    if (path === "/healthz") {
+      return new Response("ok", { headers: { "content-type": "text/plain" } });
+    }
+
+    return new Response("not found", { status: 404 });
+  }
+
+  private update(patch: Partial<VoiceServerState>): void {
+    this.state = { ...this.state, ...patch };
+    const snapshot = this.getState();
+    for (const cb of this.subscribers) {
+      try {
+        cb(snapshot);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  private installSignalHandler(): void {
+    if (this.signalHandlerInstalled) return;
+    this.signalHandlerInstalled = true;
+    const cleanup = () => {
+      void this.stop();
+    };
+    process.once("SIGINT", cleanup);
+    process.once("SIGTERM", cleanup);
+  }
+}
+
+function hostFromUrl(u: string): string {
+  try {
+    return new URL(u).host;
+  } catch {
+    return u.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  }
+}
+
+export const voiceServer: VoiceServer = new VoiceServerImpl();

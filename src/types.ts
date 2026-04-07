@@ -112,6 +112,7 @@ export type FocusZone =
   | "from-select"
   | "to-input"
   | "body-textarea"
+  | "voice-control"
   | "call-list"
   | "dialer-from"
   | "dialer-to"

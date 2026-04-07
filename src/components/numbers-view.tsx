@@ -21,6 +21,8 @@ interface NumbersViewProps {
   onPurchase: (phoneNumber: string) => void;
   numbersMode: NumbersMode;
   onModeChange: (mode: NumbersMode) => void;
+  inboundTwimlUrl: string | null;
+  voiceReady: boolean;
 }
 
 export function NumbersView({
@@ -36,6 +38,8 @@ export function NumbersView({
   onPurchase,
   numbersMode,
   onModeChange,
+  inboundTwimlUrl,
+  voiceReady,
 }: NumbersViewProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const selectedNumber = numbers[selectedIndex] ?? null;
@@ -80,6 +84,8 @@ export function NumbersView({
         updating={updating}
         updateError={updateError}
         onUpdate={onUpdate}
+        inboundTwimlUrl={inboundTwimlUrl}
+        voiceReady={voiceReady}
       />
     </box>
   );

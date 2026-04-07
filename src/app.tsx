@@ -10,6 +10,7 @@ import { useUpdateCall } from "./hooks/use-update-call";
 import { usePurchaseNumber } from "./hooks/use-purchase-number";
 import { useProfiles } from "./hooks/use-profiles";
 import { useSwitchProfile } from "./hooks/use-switch-profile";
+import { useVoice } from "./hooks/use-voice";
 import { TopBar } from "./components/top-bar";
 import { StatusBar } from "./components/status-bar";
 import { MessagesView } from "./components/messages-view";
@@ -87,6 +88,21 @@ export function App() {
   const { update: updateCallAction, updating: updatingCall, error: updateCallError } = useUpdateCall({
     onSuccess: onUpdateCallSuccess,
   });
+
+  const voice = useVoice();
+
+  const handleVoiceStart = useCallback(() => {
+    void voice.start();
+  }, [voice]);
+  const handleVoiceStop = useCallback(() => {
+    void voice.stop();
+  }, [voice]);
+  const handleVoiceToggleMute = useCallback(() => {
+    voice.toggleMute();
+  }, [voice]);
+  const handleVoiceSwap = useCallback(() => {
+    void voice.swapToParked();
+  }, [voice]);
 
   const onPurchaseSuccess = useCallback(() => {
     refreshNumbers();
@@ -203,6 +219,17 @@ export function App() {
           onUpdateCall={handleUpdateCall}
           updatingCall={updatingCall}
           updateCallError={updateCallError}
+          voiceStatus={voice.status}
+          voicePublicUrl={voice.publicUrl}
+          outboundTwimlUrl={voice.outboundTwimlUrl}
+          voiceActiveCallSid={voice.activeCallSid}
+          voiceParkedCallSid={voice.parkedCallSid}
+          voiceMuted={voice.muted}
+          voiceError={voice.error}
+          onVoiceStart={handleVoiceStart}
+          onVoiceStop={handleVoiceStop}
+          onVoiceToggleMute={handleVoiceToggleMute}
+          onVoiceSwap={handleVoiceSwap}
         />
       ) : activeTab === "numbers" ? (
         <NumbersView
@@ -218,6 +245,8 @@ export function App() {
           onPurchase={handlePurchase}
           numbersMode={numbersMode}
           onModeChange={setNumbersMode}
+          inboundTwimlUrl={voice.inboundTwimlUrl}
+          voiceReady={voice.status === "ready" || voice.status === "in-call"}
         />
       ) : activeTab === "logs" ? (
         <LogsView
