@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useKeyboard } from "@opentui/react";
 import { CallRow } from "./call-row";
 import { colors } from "../constants";
+import { addContact, findContact } from "../contacts";
 import type { TwilioCall } from "../types";
 
 const ACTIVE_STATUSES = new Set(["ringing", "in-progress", "queued"]);
@@ -38,6 +40,7 @@ export function CallList({
   muted = false,
   onToggleMute,
 }: CallListProps) {
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const selectedCall = calls[selectedIndex] ?? null;
   const selectedIsActive = selectedCall
     ? ACTIVE_STATUSES.has(selectedCall.status)
@@ -70,6 +73,15 @@ export function CallList({
         ? selectedCall.from
         : selectedCall.to;
       onRedial?.(target);
+    } else if (key.name === "c" && selectedCall) {
+      const number = selectedCall.direction === "inbound"
+        ? selectedCall.from
+        : selectedCall.to;
+      if (!findContact(number)) {
+        addContact({ name: number, phone: number });
+        setSavedMsg(`Saved ${number}`);
+        setTimeout(() => setSavedMsg(null), 2000);
+      }
     }
   });
 
@@ -160,11 +172,13 @@ export function CallList({
       </scrollbox>
       {focused && selectedCall && (
         <text fg={colors.fgDark}>
-          {selectedIsActive
-            ? (bridgedCallSid && selectedCall.sid === bridgedCallSid
-                ? `e:end | h:hold/resume | m:mute${muted ? " [MUTED]" : ""}`
-                : "e:end | h:hold/resume")
-            : "d:redial"}
+          {savedMsg
+            ? savedMsg
+            : selectedIsActive
+              ? (bridgedCallSid && selectedCall.sid === bridgedCallSid
+                  ? `e:end | h:hold/resume | m:mute${muted ? " [MUTED]" : ""}`
+                  : "e:end | h:hold/resume")
+              : "d:redial | c:save contact"}
         </text>
       )}
     </box>

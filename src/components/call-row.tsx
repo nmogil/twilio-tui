@@ -1,4 +1,5 @@
 import { colors } from "../constants";
+import { displayName } from "../contacts";
 import type { TwilioCall } from "../types";
 
 interface CallRowProps {
@@ -45,7 +46,8 @@ export function CallRow({ call, selected, held, bridged }: CallRowProps) {
   const isActive = ACTIVE_STATUSES.has(call.status);
   const arrow = isInbound ? "\u2190" : "\u2192";
   const arrowColor = isInbound ? colors.cyan : colors.orange;
-  const party = isInbound ? call.from : call.to;
+  const partyNumber = isInbound ? call.from : call.to;
+  const party = displayName(partyNumber);
   const date = formatDate(call.dateCreated);
   const duration = formatDuration(call.duration);
   const statusColor = CALL_STATUS_COLORS[call.status] ?? colors.fgDark;
