@@ -10,6 +10,7 @@
 
 import { AudioDevice } from "./audio-device";
 import { StreamBridge, type WsData, type AudioLevels } from "./stream-bridge";
+import { vlog } from "./log";
 import { createCloudflaredTunnel, type Tunnel } from "./tunnel";
 import {
   twimlConnectStream,
@@ -35,12 +36,25 @@ export interface RecordingState {
   startedAt: number | null;
 }
 
+export interface StatusCallbackEvent {
+  callSid: string;
+  callStatus: string;
+  direction: string;
+  from: string;
+  to: string;
+  duration: string | null;
+  timestamp: string | null;
+}
+
 export interface VoiceServerState {
   status: VoiceStatus;
   publicUrl: string | null; // https://...
   wsPublicHost: string | null; // host portion (no scheme)
   activeCallSid: string | null;
   parkedCallSid: string | null;
+  incomingCallSid: string | null;
+  incomingFrom: string | null;
+  incomingStartedAt: number | null;
   muted: boolean;
   outputVolume: number;
   audioLevels: AudioLevels | null;
@@ -74,6 +88,9 @@ class VoiceServerImpl implements VoiceServer {
     wsPublicHost: null,
     activeCallSid: null,
     parkedCallSid: null,
+    incomingCallSid: null,
+    incomingFrom: null,
+    incomingStartedAt: null,
     muted: false,
     outputVolume: 1.0,
     audioLevels: null,
@@ -312,6 +329,9 @@ class VoiceServerImpl implements VoiceServer {
       wsPublicHost: null,
       activeCallSid: null,
       parkedCallSid: null,
+      incomingCallSid: null,
+      incomingFrom: null,
+      incomingStartedAt: null,
       audioLevels: null,
       recording: RECORDING_IDLE,
       error: null,
@@ -385,11 +405,75 @@ class VoiceServerImpl implements VoiceServer {
       });
     }
 
+    if (path === "/voice/status" && req.method === "POST") {
+      void this.handleStatusPost(req);
+      return new Response("", { status: 204 });
+    }
+
     if (path === "/healthz") {
       return new Response("ok", { headers: { "content-type": "text/plain" } });
     }
 
     return new Response("not found", { status: 404 });
+  }
+
+  private async handleStatusPost(req: Request): Promise<void> {
+    try {
+      const body = await req.formData();
+      const event: StatusCallbackEvent = {
+        callSid: (body.get("CallSid") as string) ?? "",
+        callStatus: (body.get("CallStatus") as string) ?? "",
+        direction: (body.get("Direction") as string) ?? "",
+        from: (body.get("From") as string) ?? "",
+        to: (body.get("To") as string) ?? "",
+        duration: body.get("CallDuration") as string | null,
+        timestamp: body.get("Timestamp") as string | null,
+      };
+      this.handleStatusCallback(event);
+    } catch {
+      // Malformed request — ignore
+    }
+  }
+
+  private handleStatusCallback(event: StatusCallbackEvent): void {
+    vlog("status", `${event.callSid} → ${event.callStatus}`, event);
+
+    switch (event.callStatus) {
+      case "ringing":
+        if (event.direction === "inbound" && !this.state.dndEnabled) {
+          this.update({
+            incomingCallSid: event.callSid,
+            incomingFrom: event.from,
+            incomingStartedAt: Date.now(),
+          });
+        }
+        break;
+      case "in-progress":
+        if (event.callSid === this.state.incomingCallSid) {
+          this.update({
+            incomingCallSid: null,
+            incomingFrom: null,
+            incomingStartedAt: null,
+          });
+        }
+        break;
+      case "completed":
+      case "busy":
+      case "no-answer":
+      case "canceled":
+      case "failed":
+        if (event.callSid === this.state.incomingCallSid) {
+          this.update({
+            incomingCallSid: null,
+            incomingFrom: null,
+            incomingStartedAt: null,
+          });
+        }
+        if (event.callSid === this.state.parkedCallSid) {
+          this.update({ parkedCallSid: null });
+        }
+        break;
+    }
   }
 
   private update(patch: Partial<VoiceServerState>): void {

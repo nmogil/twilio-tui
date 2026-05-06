@@ -14,6 +14,9 @@ export interface UseVoiceResult {
   inboundTwimlUrl: string | null;
   activeCallSid: string | null;
   parkedCallSid: string | null;
+  incomingCallSid: string | null;
+  incomingFrom: string | null;
+  incomingStartedAt: number | null;
   muted: boolean;
   outputVolume: number;
   audioLevels: AudioLevels | null;
@@ -67,6 +70,9 @@ export function useVoice(): UseVoiceResult {
       : null,
     activeCallSid: state.activeCallSid,
     parkedCallSid: state.parkedCallSid,
+    incomingCallSid: state.incomingCallSid,
+    incomingFrom: state.incomingFrom,
+    incomingStartedAt: state.incomingStartedAt,
     muted: state.muted,
     outputVolume: state.outputVolume,
     audioLevels: state.audioLevels,
