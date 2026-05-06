@@ -12,6 +12,7 @@
 
 import type { ServerWebSocket } from "bun";
 import { AudioDevice } from "./audio-device";
+import { muLawDecodeSample, muLawEncodeSample } from "./mulaw";
 import { vlog, vlogReset } from "./log";
 
 export type SessionEndReason = "stop" | "ws-close" | "audio-error" | "swap";
@@ -35,11 +36,18 @@ export interface WsData {
 
 type Listener<A extends unknown[]> = (...args: A) => void;
 
+export interface AudioLevels {
+  inputPeak: number;   // 0.0 - 1.0
+  outputPeak: number;  // 0.0 - 1.0
+  outputVolume: number; // 0.0 - 1.5
+}
+
 export interface StreamBridgeEvents {
   sessionStarted: [session: BridgeSession];
   sessionEnded: [session: BridgeSession, reason: SessionEndReason];
   parkRequested: [callSid: string]; // a second call needs parking
   rejectRequested: [callSid: string]; // a third+ call should be rejected
+  audioLevels: [levels: AudioLevels];
   error: [err: Error];
 }
 
@@ -47,6 +55,10 @@ export class StreamBridge {
   private readonly audio: AudioDevice;
   private active: ActiveSession | null = null;
   private muted = false;
+  private outputVolume = 1.0;
+  private inputPeak = 0;
+  private outputPeak = 0;
+  private levelInterval: ReturnType<typeof setInterval> | null = null;
   private listeners: {
     [K in keyof StreamBridgeEvents]: Set<Listener<StreamBridgeEvents[K]>>;
   } = {
@@ -54,6 +66,7 @@ export class StreamBridge {
     sessionEnded: new Set(),
     parkRequested: new Set(),
     rejectRequested: new Set(),
+    audioLevels: new Set(),
     error: new Set(),
   };
   private parkedCallSids = new Set<string>();
@@ -116,6 +129,22 @@ export class StreamBridge {
 
   setMuted(m: boolean): void {
     this.muted = m;
+  }
+
+  getOutputVolume(): number {
+    return this.outputVolume;
+  }
+
+  setOutputVolume(v: number): void {
+    this.outputVolume = Math.max(0, Math.min(1.5, v));
+  }
+
+  getAudioLevels(): AudioLevels {
+    return {
+      inputPeak: this.inputPeak,
+      outputPeak: this.outputPeak,
+      outputVolume: this.outputVolume,
+    };
   }
 
   // Mark a SID as "this one is currently parked", so when its
@@ -189,11 +218,8 @@ export class StreamBridge {
         if (!msg.media || !msg.media.payload) return;
         try {
           const bytes = base64ToBytes(msg.media.payload);
-          // Write directly to the audio device. Twilio sends frames at
-          // 50 Hz already-paced; ffplay's audio device clock handles
-          // playback timing. A jitter buffer + setInterval tick adds
-          // ~240 ms of latency for no real benefit.
-          this.audio.writeOutgoing(bytes);
+          const scaled = this.scaleAndMeasureOutput(bytes);
+          this.audio.writeOutgoing(scaled);
           this.active.rxFrameCount++;
           if (this.active.rxFrameCount === 1) {
             vlog("bridge", "first rx media frame");
@@ -268,6 +294,7 @@ export class StreamBridge {
 
     const incomingListener = (frame: Uint8Array) => {
       if (!this.active || this.active.ws !== ws) return;
+      this.measureInputPeak(frame);
       if (this.muted) return;
       const payload = bytesToBase64(frame);
       try {
@@ -292,6 +319,7 @@ export class StreamBridge {
     this.audio.on("incoming", incomingListener);
 
     this.active = session;
+    this.startLevelEmitter();
     vlog("bridge", "session active, awaiting frames");
     this.emit("sessionStarted", {
       callSid,
@@ -300,10 +328,70 @@ export class StreamBridge {
     });
   }
 
+  private startLevelEmitter(): void {
+    this.stopLevelEmitter();
+    this.levelInterval = setInterval(() => {
+      this.emit("audioLevels", {
+        inputPeak: this.inputPeak,
+        outputPeak: this.outputPeak,
+        outputVolume: this.outputVolume,
+      });
+      this.inputPeak *= 0.7;
+      this.outputPeak *= 0.7;
+    }, 100);
+  }
+
+  private stopLevelEmitter(): void {
+    if (this.levelInterval) {
+      clearInterval(this.levelInterval);
+      this.levelInterval = null;
+    }
+    this.inputPeak = 0;
+    this.outputPeak = 0;
+  }
+
+  private measureInputPeak(frame: Uint8Array): void {
+    let max = 0;
+    for (let i = 0; i < frame.length; i += 4) {
+      const linear = Math.abs(muLawDecodeSample(frame[i]!));
+      if (linear > max) max = linear;
+    }
+    const normalized = max / 32768;
+    if (normalized > this.inputPeak) this.inputPeak = normalized;
+  }
+
+  private scaleAndMeasureOutput(frame: Uint8Array): Uint8Array {
+    let max = 0;
+    const vol = this.outputVolume;
+    if (vol === 1.0) {
+      for (let i = 0; i < frame.length; i += 4) {
+        const linear = Math.abs(muLawDecodeSample(frame[i]!));
+        if (linear > max) max = linear;
+      }
+      const normalized = max / 32768;
+      if (normalized > this.outputPeak) this.outputPeak = normalized;
+      return frame;
+    }
+    const out = new Uint8Array(frame.length);
+    for (let i = 0; i < frame.length; i++) {
+      let linear = muLawDecodeSample(frame[i]!);
+      linear = Math.round(linear * vol);
+      if (linear > 32767) linear = 32767;
+      if (linear < -32768) linear = -32768;
+      const abs = Math.abs(linear);
+      if (abs > max) max = abs;
+      out[i] = muLawEncodeSample(linear);
+    }
+    const normalized = max / 32768;
+    if (normalized > this.outputPeak) this.outputPeak = normalized;
+    return out;
+  }
+
   private endActive(reason: SessionEndReason): void {
     const s = this.active;
     if (!s) return;
     this.active = null;
+    this.stopLevelEmitter();
 
     vlog(
       "bridge",

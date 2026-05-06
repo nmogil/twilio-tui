@@ -1,6 +1,7 @@
 import { useKeyboard } from "@opentui/react";
 import { colors } from "../constants";
 import type { VoiceStatus } from "../voice/voice-server";
+import type { AudioLevels } from "../voice/stream-bridge";
 
 interface VoiceStatusBarProps {
   status: VoiceStatus;
@@ -8,11 +9,15 @@ interface VoiceStatusBarProps {
   activeCallSid: string | null;
   parkedCallSid: string | null;
   muted: boolean;
+  outputVolume: number;
+  audioLevels: AudioLevels | null;
   error: string | null;
   focused: boolean;
   onStart: () => void;
   onStop: () => void;
   onToggleMute: () => void;
+  onVolumeUp: () => void;
+  onVolumeDown: () => void;
   onSwap: () => void;
 }
 
@@ -37,17 +42,26 @@ function truncate(s: string, n: number): string {
   return s.slice(0, n - 1) + "…";
 }
 
+function vuBar(peak: number, width: number): string {
+  const filled = Math.round(peak * width);
+  return "█".repeat(filled) + "░".repeat(width - filled);
+}
+
 export function VoiceStatusBar({
   status,
   publicUrl,
   activeCallSid,
   parkedCallSid,
   muted,
+  outputVolume,
+  audioLevels,
   error,
   focused,
   onStart,
   onStop,
   onToggleMute,
+  onVolumeUp,
+  onVolumeDown,
   onSwap,
 }: VoiceStatusBarProps) {
   useKeyboard((key) => {
@@ -60,6 +74,10 @@ export function VoiceStatusBar({
       if (status === "in-call") onToggleMute();
     } else if (key.name === "w") {
       if (parkedCallSid) onSwap();
+    } else if (key.name === "=" || key.name === "+") {
+      if (status === "in-call") onVolumeUp();
+    } else if (key.name === "-") {
+      if (status === "in-call") onVolumeDown();
     }
   });
 
@@ -69,14 +87,13 @@ export function VoiceStatusBar({
   if (status === "stopped" || status === "error") hints.push("s:start");
   if (status !== "stopped") hints.push("x:stop");
   if (status === "in-call") hints.push("m:mute");
+  if (status === "in-call") hints.push("+/-:vol");
   if (parkedCallSid) hints.push("w:swap");
   const hintText = hints.length
     ? hints.join(" | ")
     : "Voice server controls (Tab to focus)";
 
-  // Compose the status line as a single text. The row-flexbox approach
-  // collapses to a single line in some terminal sizes; one wide line is
-  // more reliable.
+  // Compose the status line as a single text.
   const parts: string[] = [`${"\u25CF"} ${STATUS_LABELS[status]}`];
   if (publicUrl) parts.push(truncate(publicUrl, 48));
   if (status === "in-call" && activeCallSid) {
@@ -86,10 +103,18 @@ export function VoiceStatusBar({
   if (error) parts.push(truncate(error, 60));
   const statusLine = parts.join("  ");
 
+  const volPct = Math.round(outputVolume * 100);
+  const vuWidth = 10;
+  const micBar = audioLevels ? vuBar(audioLevels.inputPeak, vuWidth) : "\u2591".repeat(vuWidth);
+  const spkBar = audioLevels ? vuBar(audioLevels.outputPeak, vuWidth) : "\u2591".repeat(vuWidth);
+  const levelLine = status === "in-call"
+    ? `MIC [${micBar}]  SPK [${spkBar}]  VOL ${volPct}%`
+    : null;
+
   return (
     <box
       title="Voice"
-      height={4}
+      height={levelLine ? 5 : 4}
       style={{
         border: true,
         borderColor,
@@ -100,6 +125,7 @@ export function VoiceStatusBar({
       }}
     >
       <text fg={STATUS_COLORS[status]}>{statusLine}</text>
+      {levelLine && <text fg={colors.cyan}>{levelLine}</text>}
       <text fg={colors.fgDark}>{hintText}</text>
     </box>
   );

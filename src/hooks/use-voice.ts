@@ -4,6 +4,7 @@ import {
   type VoiceServerState,
   type VoiceStatus,
 } from "../voice/voice-server";
+import type { AudioLevels } from "../voice/stream-bridge";
 
 export interface UseVoiceResult {
   status: VoiceStatus;
@@ -13,11 +14,15 @@ export interface UseVoiceResult {
   activeCallSid: string | null;
   parkedCallSid: string | null;
   muted: boolean;
+  outputVolume: number;
+  audioLevels: AudioLevels | null;
   error: string | null;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   setMuted: (m: boolean) => void;
   toggleMute: () => void;
+  volumeUp: () => void;
+  volumeDown: () => void;
   swapToParked: () => Promise<void>;
 }
 
@@ -38,6 +43,8 @@ export function useVoice(): UseVoiceResult {
     () => voiceServer.setMuted(!voiceServer.getState().muted),
     []
   );
+  const volumeUp = useCallback(() => voiceServer.adjustVolume(0.1), []);
+  const volumeDown = useCallback(() => voiceServer.adjustVolume(-0.1), []);
   const swapToParked = useCallback(() => voiceServer.swapToParked(), []);
 
   return {
@@ -52,11 +59,15 @@ export function useVoice(): UseVoiceResult {
     activeCallSid: state.activeCallSid,
     parkedCallSid: state.parkedCallSid,
     muted: state.muted,
+    outputVolume: state.outputVolume,
+    audioLevels: state.audioLevels,
     error: state.error,
     start,
     stop,
     setMuted,
     toggleMute,
+    volumeUp,
+    volumeDown,
     swapToParked,
   };
 }

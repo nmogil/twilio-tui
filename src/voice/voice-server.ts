@@ -9,7 +9,7 @@
 // Exposes a module-singleton `voiceServer` consumed by use-voice.ts.
 
 import { AudioDevice } from "./audio-device";
-import { StreamBridge, type WsData } from "./stream-bridge";
+import { StreamBridge, type WsData, type AudioLevels } from "./stream-bridge";
 import { createCloudflaredTunnel, type Tunnel } from "./tunnel";
 import {
   twimlConnectStream,
@@ -34,6 +34,8 @@ export interface VoiceServerState {
   activeCallSid: string | null;
   parkedCallSid: string | null;
   muted: boolean;
+  outputVolume: number;
+  audioLevels: AudioLevels | null;
   error: string | null;
 }
 
@@ -43,6 +45,8 @@ export interface VoiceServer {
   getState(): VoiceServerState;
   subscribe(cb: (state: VoiceServerState) => void): () => void;
   setMuted(m: boolean): void;
+  setOutputVolume(v: number): void;
+  adjustVolume(delta: number): void;
   swapToParked(): Promise<void>;
   getOutboundTwimlUrl(): string | null;
   getInboundTwimlUrl(): string | null;
@@ -56,6 +60,8 @@ class VoiceServerImpl implements VoiceServer {
     activeCallSid: null,
     parkedCallSid: null,
     muted: false,
+    outputVolume: 1.0,
+    audioLevels: null,
     error: null,
   };
   private subscribers = new Set<(s: VoiceServerState) => void>();
@@ -88,6 +94,9 @@ class VoiceServerImpl implements VoiceServer {
     this.bridge.on("rejectRequested", (callSid) => {
       void updateCall(callSid, { twiml: twimlReject() });
     });
+    this.bridge.on("audioLevels", (levels) => {
+      this.update({ audioLevels: levels, outputVolume: levels.outputVolume });
+    });
     this.bridge.on("error", (err) => {
       this.update({
         status: "error",
@@ -113,6 +122,17 @@ class VoiceServerImpl implements VoiceServer {
   setMuted(m: boolean): void {
     this.bridge.setMuted(m);
     this.update({ muted: m });
+  }
+
+  setOutputVolume(v: number): void {
+    this.bridge.setOutputVolume(v);
+    this.update({ outputVolume: this.bridge.getOutputVolume() });
+  }
+
+  adjustVolume(delta: number): void {
+    const current = this.bridge.getOutputVolume();
+    this.bridge.setOutputVolume(current + delta);
+    this.update({ outputVolume: this.bridge.getOutputVolume() });
   }
 
   getOutboundTwimlUrl(): string | null {
@@ -237,6 +257,7 @@ class VoiceServerImpl implements VoiceServer {
       wsPublicHost: null,
       activeCallSid: null,
       parkedCallSid: null,
+      audioLevels: null,
       error: null,
     });
   }

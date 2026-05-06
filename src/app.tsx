@@ -100,6 +100,12 @@ export function App() {
   const handleVoiceToggleMute = useCallback(() => {
     voice.toggleMute();
   }, [voice]);
+  const handleVoiceVolumeUp = useCallback(() => {
+    voice.volumeUp();
+  }, [voice]);
+  const handleVoiceVolumeDown = useCallback(() => {
+    voice.volumeDown();
+  }, [voice]);
   const handleVoiceSwap = useCallback(() => {
     void voice.swapToParked();
   }, [voice]);
@@ -225,10 +231,14 @@ export function App() {
           voiceActiveCallSid={voice.activeCallSid}
           voiceParkedCallSid={voice.parkedCallSid}
           voiceMuted={voice.muted}
+          voiceOutputVolume={voice.outputVolume}
+          voiceAudioLevels={voice.audioLevels}
           voiceError={voice.error}
           onVoiceStart={handleVoiceStart}
           onVoiceStop={handleVoiceStop}
           onVoiceToggleMute={handleVoiceToggleMute}
+          onVoiceVolumeUp={handleVoiceVolumeUp}
+          onVoiceVolumeDown={handleVoiceVolumeDown}
           onVoiceSwap={handleVoiceSwap}
         />
       ) : activeTab === "numbers" ? (
