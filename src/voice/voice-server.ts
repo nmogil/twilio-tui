@@ -22,6 +22,13 @@ import {
 import { updateCall } from "../twilio/calls";
 import { startRecording, stopRecording } from "../twilio/recordings";
 import { VOICE_DEFAULT_PORT, VOICE_DEFAULT_AGENT_ID } from "../constants";
+import {
+  createCallSession,
+  isTerminalState,
+  type CallSession,
+  type CallDirection,
+  type CallState,
+} from "./call-session";
 
 export type VoiceStatus =
   | "stopped"
@@ -50,6 +57,7 @@ export interface VoiceServerState {
   status: VoiceStatus;
   publicUrl: string | null; // https://...
   wsPublicHost: string | null; // host portion (no scheme)
+  sessions: Map<string, CallSession>;
   activeCallSid: string | null;
   parkedCallSid: string | null;
   incomingCallSid: string | null;
@@ -79,6 +87,9 @@ export interface VoiceServer {
   swapToParked(): Promise<void>;
   getOutboundTwimlUrl(): string | null;
   getInboundTwimlUrl(): string | null;
+  getActiveSession(): CallSession | null;
+  getParkedSession(): CallSession | null;
+  getRingingSession(): CallSession | null;
 }
 
 const RECORDING_IDLE: RecordingState = { active: false, sid: null, startedAt: null };
@@ -88,6 +99,7 @@ class VoiceServerImpl implements VoiceServer {
     status: "stopped",
     publicUrl: null,
     wsPublicHost: null,
+    sessions: new Map(),
     activeCallSid: null,
     parkedCallSid: null,
     incomingCallSid: null,
@@ -112,13 +124,16 @@ class VoiceServerImpl implements VoiceServer {
 
   constructor() {
     this.bridge.on("sessionStarted", (s) => {
+      this.updateSession(s.callSid, { state: "in-call", connectedAt: Date.now() });
       this.update({
         status: "in-call",
         activeCallSid: s.callSid,
         error: null,
       });
     });
-    this.bridge.on("sessionEnded", (_s, _reason) => {
+    this.bridge.on("sessionEnded", (s, _reason) => {
+      this.updateSession(s.callSid, { state: "completed", endedAt: Date.now() });
+      this.scheduleSessionCleanup(s.callSid);
       this.update({
         status: "ready",
         activeCallSid: null,
@@ -145,7 +160,7 @@ class VoiceServerImpl implements VoiceServer {
   // ---- public API ----
 
   getState(): VoiceServerState {
-    return { ...this.state };
+    return { ...this.state, sessions: new Map(this.state.sessions) };
   }
 
   subscribe(cb: (state: VoiceServerState) => void): () => void {
@@ -213,6 +228,10 @@ class VoiceServerImpl implements VoiceServer {
     // The call is already connecting via /voice/inbound TwiML.
     // Clear the ringing UI state — the stream bridge sessionStarted
     // event will transition us to in-call.
+    const sid = this.state.incomingCallSid;
+    if (sid) {
+      this.updateSession(sid, { state: "answering" });
+    }
     this.update({
       incomingCallSid: null,
       incomingFrom: null,
@@ -223,6 +242,8 @@ class VoiceServerImpl implements VoiceServer {
   async rejectIncoming(): Promise<void> {
     const sid = this.state.incomingCallSid;
     if (!sid) return;
+    this.updateSession(sid, { state: "rejected", endedAt: Date.now() });
+    this.scheduleSessionCleanup(sid);
     this.update({
       incomingCallSid: null,
       incomingFrom: null,
@@ -239,6 +260,21 @@ class VoiceServerImpl implements VoiceServer {
   getInboundTwimlUrl(): string | null {
     if (!this.state.publicUrl) return null;
     return `${this.state.publicUrl}/voice/inbound`;
+  }
+
+  getActiveSession(): CallSession | null {
+    if (!this.state.activeCallSid) return null;
+    return this.state.sessions.get(this.state.activeCallSid) ?? null;
+  }
+
+  getParkedSession(): CallSession | null {
+    if (!this.state.parkedCallSid) return null;
+    return this.state.sessions.get(this.state.parkedCallSid) ?? null;
+  }
+
+  getRingingSession(): CallSession | null {
+    if (!this.state.incomingCallSid) return null;
+    return this.state.sessions.get(this.state.incomingCallSid) ?? null;
   }
 
   async start(): Promise<void> {
@@ -347,10 +383,12 @@ class VoiceServerImpl implements VoiceServer {
       /* ignore */
     }
 
+    this.state.sessions.clear();
     this.update({
       status: "stopped",
       publicUrl: null,
       wsPublicHost: null,
+      sessions: new Map(),
       activeCallSid: null,
       parkedCallSid: null,
       incomingCallSid: null,
@@ -365,13 +403,13 @@ class VoiceServerImpl implements VoiceServer {
   async swapToParked(): Promise<void> {
     const parked = this.state.parkedCallSid;
     if (!parked) return;
-    // End the active call (if any) so the bridge frees up.
     const active = this.state.activeCallSid;
     if (active) {
       this.bridge.endActiveForSwap();
+      this.updateSession(active, { state: "completed", endedAt: Date.now() });
+      this.scheduleSessionCleanup(active);
       await updateCall(active, { status: "completed" }).catch(() => {});
     }
-    // Pull the parked call back onto the bridge.
     const wsHost = this.state.wsPublicHost;
     if (!wsHost) return;
     const twiml = twimlConnectStream(wsHost, this.agentId);
@@ -380,6 +418,7 @@ class VoiceServerImpl implements VoiceServer {
       this.update({ error: `swap failed: ${result.error}` });
       return;
     }
+    this.updateSession(parked, { state: "in-call", connectedAt: Date.now() });
     this.update({ parkedCallSid: null });
   }
 
@@ -387,13 +426,13 @@ class VoiceServerImpl implements VoiceServer {
 
   private async parkCall(callSid: string): Promise<void> {
     if (this.state.parkedCallSid && this.state.parkedCallSid !== callSid) {
-      // Already parking one — reject the third.
       await updateCall(callSid, { twiml: twimlReject() }).catch(() => {});
       return;
     }
     const twiml = twimlParkConference(callSid, DEFAULT_HOLD_MUSIC_TWIML_URL);
     const result = await updateCall(callSid, { twiml });
     if (result.ok) {
+      this.updateSession(callSid, { state: "on-hold" });
       this.update({ parkedCallSid: callSid });
     } else {
       this.update({ error: `park failed: ${result.error}` });
@@ -463,8 +502,18 @@ class VoiceServerImpl implements VoiceServer {
     vlog("status", `${event.callSid} → ${event.callStatus}`, event);
 
     switch (event.callStatus) {
-      case "ringing":
-        if (event.direction === "inbound" && !this.state.dndEnabled) {
+      case "ringing": {
+        const direction: CallDirection = event.direction === "inbound" ? "inbound" : "outbound";
+        if (!this.state.sessions.has(event.callSid)) {
+          const session = createCallSession({
+            callSid: event.callSid,
+            direction,
+            from: event.from,
+            to: event.to,
+          });
+          this.state.sessions.set(event.callSid, session);
+        }
+        if (direction === "inbound" && !this.state.dndEnabled) {
           this.update({
             incomingCallSid: event.callSid,
             incomingFrom: event.from,
@@ -472,7 +521,9 @@ class VoiceServerImpl implements VoiceServer {
           });
         }
         break;
+      }
       case "in-progress":
+        this.updateSession(event.callSid, { state: "in-call", connectedAt: Date.now() });
         if (event.callSid === this.state.incomingCallSid) {
           this.update({
             incomingCallSid: null,
@@ -485,7 +536,10 @@ class VoiceServerImpl implements VoiceServer {
       case "busy":
       case "no-answer":
       case "canceled":
-      case "failed":
+      case "failed": {
+        const terminalState: CallState = event.callStatus === "completed" ? "completed" : "failed";
+        this.updateSession(event.callSid, { state: terminalState, endedAt: Date.now() });
+        this.scheduleSessionCleanup(event.callSid);
         if (event.callSid === this.state.incomingCallSid) {
           this.update({
             incomingCallSid: null,
@@ -497,11 +551,33 @@ class VoiceServerImpl implements VoiceServer {
           this.update({ parkedCallSid: null });
         }
         break;
+      }
     }
+  }
+
+  private updateSession(callSid: string, patch: Partial<CallSession>): void {
+    const existing = this.state.sessions.get(callSid);
+    if (existing) {
+      this.state.sessions.set(callSid, { ...existing, ...patch });
+    }
+  }
+
+  private scheduleSessionCleanup(callSid: string): void {
+    setTimeout(() => {
+      const session = this.state.sessions.get(callSid);
+      if (session && isTerminalState(session.state)) {
+        this.state.sessions.delete(callSid);
+        this.notify();
+      }
+    }, 5000);
   }
 
   private update(patch: Partial<VoiceServerState>): void {
     this.state = { ...this.state, ...patch };
+    this.notify();
+  }
+
+  private notify(): void {
     const snapshot = this.getState();
     for (const cb of this.subscribers) {
       try {

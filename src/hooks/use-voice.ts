@@ -6,12 +6,14 @@ import {
   type RecordingState,
 } from "../voice/voice-server";
 import type { AudioLevels } from "../voice/stream-bridge";
+import type { CallSession } from "../voice/call-session";
 
 export interface UseVoiceResult {
   status: VoiceStatus;
   publicUrl: string | null;
   outboundTwimlUrl: string | null;
   inboundTwimlUrl: string | null;
+  sessions: Map<string, CallSession>;
   activeCallSid: string | null;
   parkedCallSid: string | null;
   incomingCallSid: string | null;
@@ -72,6 +74,7 @@ export function useVoice(): UseVoiceResult {
     inboundTwimlUrl: state.publicUrl
       ? `${state.publicUrl}/voice/inbound`
       : null,
+    sessions: state.sessions,
     activeCallSid: state.activeCallSid,
     parkedCallSid: state.parkedCallSid,
     incomingCallSid: state.incomingCallSid,
