@@ -74,6 +74,8 @@ export interface VoiceServer {
   toggleRecording(): Promise<void>;
   toggleDnd(): void;
   sendDtmf(digit: string): void;
+  answerIncoming(): void;
+  rejectIncoming(): Promise<void>;
   swapToParked(): Promise<void>;
   getOutboundTwimlUrl(): string | null;
   getInboundTwimlUrl(): string | null;
@@ -205,6 +207,28 @@ class VoiceServerImpl implements VoiceServer {
   sendDtmf(digit: string): void {
     if (this.state.status !== "in-call") return;
     this.bridge.sendDtmf(digit);
+  }
+
+  answerIncoming(): void {
+    // The call is already connecting via /voice/inbound TwiML.
+    // Clear the ringing UI state — the stream bridge sessionStarted
+    // event will transition us to in-call.
+    this.update({
+      incomingCallSid: null,
+      incomingFrom: null,
+      incomingStartedAt: null,
+    });
+  }
+
+  async rejectIncoming(): Promise<void> {
+    const sid = this.state.incomingCallSid;
+    if (!sid) return;
+    this.update({
+      incomingCallSid: null,
+      incomingFrom: null,
+      incomingStartedAt: null,
+    });
+    await updateCall(sid, { twiml: twimlReject() }).catch(() => {});
   }
 
   getOutboundTwimlUrl(): string | null {

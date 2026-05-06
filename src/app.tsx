@@ -13,6 +13,7 @@ import { useSwitchProfile } from "./hooks/use-switch-profile";
 import { useVoice } from "./hooks/use-voice";
 import { TopBar } from "./components/top-bar";
 import { StatusBar } from "./components/status-bar";
+import { IncomingCallBanner } from "./components/incoming-call-banner";
 import { MessagesView } from "./components/messages-view";
 import { CallsView } from "./components/calls-view";
 import { NumbersView } from "./components/numbers-view";
@@ -125,6 +126,12 @@ export function App() {
     },
     [voice]
   );
+  const handleAnswerIncoming = useCallback(() => {
+    voice.answerIncoming();
+  }, [voice]);
+  const handleRejectIncoming = useCallback(() => {
+    void voice.rejectIncoming();
+  }, [voice]);
   const handleVoiceSwap = useCallback(() => {
     void voice.swapToParked();
   }, [voice]);
@@ -217,6 +224,15 @@ export function App() {
         focused={zone === "tabs"}
         onTabChange={setActiveTab}
       />
+
+      {voice.incomingCallSid && voice.incomingFrom && voice.incomingStartedAt && (
+        <IncomingCallBanner
+          from={voice.incomingFrom}
+          startedAt={voice.incomingStartedAt}
+          onAnswer={handleAnswerIncoming}
+          onReject={handleRejectIncoming}
+        />
+      )}
 
       {activeTab === "messages" ? (
         <MessagesView
