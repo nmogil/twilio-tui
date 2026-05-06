@@ -19,6 +19,7 @@ import {
   twimlDnd,
   twimlParkConference,
   twimlReject,
+  twimlRingWait,
   DEFAULT_HOLD_MUSIC_TWIML_URL,
 } from "./twiml-server";
 import { updateCall } from "../twilio/calls";
@@ -124,6 +125,9 @@ class VoiceServerImpl implements VoiceServer {
     Number(process.env.TWILIO_TUI_VOICE_PORT ?? "") || VOICE_DEFAULT_PORT;
   private signalHandlerInstalled = false;
   private originalWebhooks: OriginalWebhooks[] = [];
+  private ringTimeout =
+    Number(process.env.TWILIO_TUI_RING_TIMEOUT ?? "") || 25;
+  private ringTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.bridge.on("sessionStarted", (s) => {
@@ -228,23 +232,27 @@ class VoiceServerImpl implements VoiceServer {
   }
 
   answerIncoming(): void {
-    // The call is already connecting via /voice/inbound TwiML.
-    // Clear the ringing UI state — the stream bridge sessionStarted
-    // event will transition us to in-call.
     const sid = this.state.incomingCallSid;
-    if (sid) {
-      this.updateSession(sid, { state: "answering" });
-    }
+    if (!sid) return;
+    this.clearRingTimer();
+    this.updateSession(sid, { state: "answering" });
     this.update({
       incomingCallSid: null,
       incomingFrom: null,
       incomingStartedAt: null,
     });
+    const connectUrl = this.state.publicUrl
+      ? `${this.state.publicUrl}/voice/connect`
+      : null;
+    if (connectUrl) {
+      void updateCall(sid, { url: connectUrl }).catch(() => {});
+    }
   }
 
   async rejectIncoming(): Promise<void> {
     const sid = this.state.incomingCallSid;
     if (!sid) return;
+    this.clearRingTimer();
     this.updateSession(sid, { state: "rejected", endedAt: Date.now() });
     this.scheduleSessionCleanup(sid);
     this.update({
@@ -477,13 +485,20 @@ class VoiceServerImpl implements VoiceServer {
       return new Response("upgrade failed", { status: 400 });
     }
 
-    if (path === "/voice/inbound" || path === "/voice/outbound") {
-      if (path === "/voice/inbound" && this.state.dndEnabled) {
+    if (path === "/voice/inbound") {
+      if (this.state.dndEnabled) {
         const xml = twimlDnd();
         return new Response(xml, {
           headers: { "content-type": "text/xml; charset=utf-8" },
         });
       }
+      const xml = twimlRingWait(this.ringTimeout);
+      return new Response(xml, {
+        headers: { "content-type": "text/xml; charset=utf-8" },
+      });
+    }
+
+    if (path === "/voice/outbound" || path === "/voice/connect") {
       const wsHost = this.state.wsPublicHost;
       if (!wsHost) {
         return new Response("voice not ready", { status: 503 });
@@ -545,12 +560,14 @@ class VoiceServerImpl implements VoiceServer {
             incomingFrom: event.from,
             incomingStartedAt: Date.now(),
           });
+          this.startRingTimer(event.callSid);
         }
         break;
       }
       case "in-progress":
         this.updateSession(event.callSid, { state: "in-call", connectedAt: Date.now() });
         if (event.callSid === this.state.incomingCallSid) {
+          this.clearRingTimer();
           this.update({
             incomingCallSid: null,
             incomingFrom: null,
@@ -567,6 +584,7 @@ class VoiceServerImpl implements VoiceServer {
         this.updateSession(event.callSid, { state: terminalState, endedAt: Date.now() });
         this.scheduleSessionCleanup(event.callSid);
         if (event.callSid === this.state.incomingCallSid) {
+          this.clearRingTimer();
           this.update({
             incomingCallSid: null,
             incomingFrom: null,
@@ -579,6 +597,23 @@ class VoiceServerImpl implements VoiceServer {
         break;
       }
     }
+  }
+
+  private clearRingTimer(): void {
+    if (this.ringTimer) {
+      clearTimeout(this.ringTimer);
+      this.ringTimer = null;
+    }
+  }
+
+  private startRingTimer(callSid: string): void {
+    this.clearRingTimer();
+    this.ringTimer = setTimeout(() => {
+      this.ringTimer = null;
+      if (this.state.incomingCallSid === callSid) {
+        void this.rejectIncoming();
+      }
+    }, this.ringTimeout * 1000);
   }
 
   private updateSession(callSid: string, patch: Partial<CallSession>): void {
