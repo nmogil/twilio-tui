@@ -150,6 +150,16 @@ export function CallsView({
     [onUpdateCall, updatingCall]
   );
 
+  const handleRedial = useCallback(
+    (number: string) => {
+      if (calling || !voiceReady) return;
+      const from = phoneNumbers[0]?.phoneNumber ?? "";
+      if (!from || !outboundTwimlUrl) return;
+      onCall(from, number, outboundTwimlUrl);
+    },
+    [calling, voiceReady, phoneNumbers, outboundTwimlUrl, onCall]
+  );
+
   return (
     <box style={{ flexDirection: "column", flexGrow: 1 }}>
       <VoiceStatusBar
@@ -185,6 +195,7 @@ export function CallsView({
           onEndCall={handleEndCall}
           onHoldCall={handleHoldCall}
           onResumeCall={handleResumeCall}
+          onRedial={handleRedial}
           bridgedCallSid={voiceActiveCallSid}
           muted={voiceMuted}
           onToggleMute={onVoiceToggleMute}

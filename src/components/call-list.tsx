@@ -16,6 +16,7 @@ interface CallListProps {
   onEndCall?: (sid: string) => void;
   onHoldCall?: (sid: string) => void;
   onResumeCall?: (sid: string) => void;
+  onRedial?: (number: string) => void;
   bridgedCallSid?: string | null;
   muted?: boolean;
   onToggleMute?: () => void;
@@ -32,6 +33,7 @@ export function CallList({
   onEndCall,
   onHoldCall,
   onResumeCall,
+  onRedial,
   bridgedCallSid = null,
   muted = false,
   onToggleMute,
@@ -63,6 +65,11 @@ export function CallList({
       selectedCall.sid === bridgedCallSid
     ) {
       onToggleMute?.();
+    } else if (key.name === "d" && selectedCall && !selectedIsActive) {
+      const target = selectedCall.direction === "inbound"
+        ? selectedCall.from
+        : selectedCall.to;
+      onRedial?.(target);
     }
   });
 
@@ -151,11 +158,13 @@ export function CallList({
           </box>
         ))}
       </scrollbox>
-      {focused && selectedIsActive && (
+      {focused && selectedCall && (
         <text fg={colors.fgDark}>
-          {selectedCall && bridgedCallSid && selectedCall.sid === bridgedCallSid
-            ? `e:end | h:hold/resume | m:mute${muted ? " [MUTED]" : ""}`
-            : "e:end | h:hold/resume"}
+          {selectedIsActive
+            ? (bridgedCallSid && selectedCall.sid === bridgedCallSid
+                ? `e:end | h:hold/resume | m:mute${muted ? " [MUTED]" : ""}`
+                : "e:end | h:hold/resume")
+            : "d:redial"}
         </text>
       )}
     </box>
