@@ -1,5 +1,6 @@
 import { useKeyboard } from "@opentui/react";
 import { colors } from "../constants";
+import { AudioSettings } from "./audio-settings";
 import type { TwilioProfile, TwilioBalance, TwilioUsageRecord, FocusZone } from "../types";
 
 interface AccountDetailPanelProps {
@@ -125,6 +126,13 @@ export function AccountDetailPanel({
         </box>
       )}
 
+      {profile.active && (
+        <box style={{ flexDirection: "column" }}>
+          <text fg={colors.border}>{"─".repeat(40)}</text>
+          <AudioSettings focused={panelFocused} />
+        </box>
+      )}
+
       <box style={{ flexGrow: 1 }} />
 
       <box style={{ flexDirection: "row", gap: 1 }}>
@@ -134,7 +142,7 @@ export function AccountDetailPanel({
           <text fg={colors.fgDark}>Ctrl+Enter to switch profile</text>
         )}
         {!switching && !switchError && profile.active && (
-          <text fg={colors.fgDark}>Tab to switch panes | Esc to tabs</text>
+          <text fg={colors.fgDark}>j/k to select device | Enter to save</text>
         )}
       </box>
     </box>
