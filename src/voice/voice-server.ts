@@ -12,6 +12,7 @@ import { AudioDevice } from "./audio-device";
 import { StreamBridge, type WsData, type AudioLevels } from "./stream-bridge";
 import { vlog } from "./log";
 import { createCloudflaredTunnel, type Tunnel } from "./tunnel";
+import { createNgrokTunnel } from "./ngrok-tunnel";
 import {
   twimlConnectStream,
   twimlDnd,
@@ -299,7 +300,10 @@ class VoiceServerImpl implements VoiceServer {
           "TWILIO_TUI_SKIP_TUNNEL=1 but no TWILIO_TUI_PUBLIC_URL set"
         );
       } else {
-        this.tunnel = createCloudflaredTunnel();
+        const provider = process.env.TWILIO_TUI_TUNNEL_PROVIDER ?? "ngrok";
+        this.tunnel = provider === "cloudflared"
+          ? createCloudflaredTunnel()
+          : createNgrokTunnel();
         this.tunnel.on("urlChanged", (next) => {
           if (typeof next === "string") {
             this.update({
@@ -312,7 +316,7 @@ class VoiceServerImpl implements VoiceServer {
           if (this.state.status !== "stopped") {
             this.update({
               status: "error",
-              error: "cloudflared exited unexpectedly",
+              error: `${provider} exited unexpectedly`,
             });
           }
         });
