@@ -4,7 +4,7 @@ import { DialerPanel } from "./dialer-panel";
 import { VoiceStatusBar } from "./voice-status-bar";
 import { HOLD_MUSIC_TWIML } from "../constants";
 import type { TwilioCall, TwilioPhoneNumber, FocusZone, CallUpdateParams } from "../types";
-import type { VoiceStatus } from "../voice/voice-server";
+import type { VoiceStatus, RecordingState } from "../voice/voice-server";
 import type { AudioLevels } from "../voice/stream-bridge";
 
 const ACTIVE_STATUSES = new Set(["ringing", "in-progress", "queued"]);
@@ -29,12 +29,14 @@ interface CallsViewProps {
   voiceMuted: boolean;
   voiceOutputVolume: number;
   voiceAudioLevels: AudioLevels | null;
+  voiceRecording: RecordingState;
   voiceError: string | null;
   onVoiceStart: () => void;
   onVoiceStop: () => void;
   onVoiceToggleMute: () => void;
   onVoiceVolumeUp: () => void;
   onVoiceVolumeDown: () => void;
+  onVoiceToggleRecording: () => void;
   onVoiceSwap: () => void;
 }
 
@@ -58,12 +60,14 @@ export function CallsView({
   voiceMuted,
   voiceOutputVolume,
   voiceAudioLevels,
+  voiceRecording,
   voiceError,
   onVoiceStart,
   onVoiceStop,
   onVoiceToggleMute,
   onVoiceVolumeUp,
   onVoiceVolumeDown,
+  onVoiceToggleRecording,
   onVoiceSwap,
 }: CallsViewProps) {
   const voiceReady = voiceStatus === "ready" || voiceStatus === "in-call";
@@ -152,6 +156,7 @@ export function CallsView({
         muted={voiceMuted}
         outputVolume={voiceOutputVolume}
         audioLevels={voiceAudioLevels}
+        recording={voiceRecording}
         error={voiceError}
         focused={zone === "voice-control"}
         onStart={onVoiceStart}
@@ -159,6 +164,7 @@ export function CallsView({
         onToggleMute={onVoiceToggleMute}
         onVolumeUp={onVoiceVolumeUp}
         onVolumeDown={onVoiceVolumeDown}
+        onToggleRecording={onVoiceToggleRecording}
         onSwap={onVoiceSwap}
       />
       <box style={{ flexDirection: "row", flexGrow: 1 }}>

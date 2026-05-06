@@ -106,6 +106,9 @@ export function App() {
   const handleVoiceVolumeDown = useCallback(() => {
     voice.volumeDown();
   }, [voice]);
+  const handleVoiceToggleRecording = useCallback(() => {
+    void voice.toggleRecording();
+  }, [voice]);
   const handleVoiceSwap = useCallback(() => {
     void voice.swapToParked();
   }, [voice]);
@@ -233,12 +236,14 @@ export function App() {
           voiceMuted={voice.muted}
           voiceOutputVolume={voice.outputVolume}
           voiceAudioLevels={voice.audioLevels}
+          voiceRecording={voice.recording}
           voiceError={voice.error}
           onVoiceStart={handleVoiceStart}
           onVoiceStop={handleVoiceStop}
           onVoiceToggleMute={handleVoiceToggleMute}
           onVoiceVolumeUp={handleVoiceVolumeUp}
           onVoiceVolumeDown={handleVoiceVolumeDown}
+          onVoiceToggleRecording={handleVoiceToggleRecording}
           onVoiceSwap={handleVoiceSwap}
         />
       ) : activeTab === "numbers" ? (

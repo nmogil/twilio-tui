@@ -18,6 +18,7 @@ import {
   DEFAULT_HOLD_MUSIC_TWIML_URL,
 } from "./twiml-server";
 import { updateCall } from "../twilio/calls";
+import { startRecording, stopRecording } from "../twilio/recordings";
 import { VOICE_DEFAULT_PORT, VOICE_DEFAULT_AGENT_ID } from "../constants";
 
 export type VoiceStatus =
@@ -26,6 +27,12 @@ export type VoiceStatus =
   | "ready"
   | "in-call"
   | "error";
+
+export interface RecordingState {
+  active: boolean;
+  sid: string | null;
+  startedAt: number | null;
+}
 
 export interface VoiceServerState {
   status: VoiceStatus;
@@ -36,6 +43,7 @@ export interface VoiceServerState {
   muted: boolean;
   outputVolume: number;
   audioLevels: AudioLevels | null;
+  recording: RecordingState;
   error: string | null;
 }
 
@@ -47,10 +55,13 @@ export interface VoiceServer {
   setMuted(m: boolean): void;
   setOutputVolume(v: number): void;
   adjustVolume(delta: number): void;
+  toggleRecording(): Promise<void>;
   swapToParked(): Promise<void>;
   getOutboundTwimlUrl(): string | null;
   getInboundTwimlUrl(): string | null;
 }
+
+const RECORDING_IDLE: RecordingState = { active: false, sid: null, startedAt: null };
 
 class VoiceServerImpl implements VoiceServer {
   private state: VoiceServerState = {
@@ -62,6 +73,7 @@ class VoiceServerImpl implements VoiceServer {
     muted: false,
     outputVolume: 1.0,
     audioLevels: null,
+    recording: RECORDING_IDLE,
     error: null,
   };
   private subscribers = new Set<(s: VoiceServerState) => void>();
@@ -86,6 +98,7 @@ class VoiceServerImpl implements VoiceServer {
       this.update({
         status: "ready",
         activeCallSid: null,
+        recording: RECORDING_IDLE,
       });
     });
     this.bridge.on("parkRequested", (callSid) => {
@@ -133,6 +146,34 @@ class VoiceServerImpl implements VoiceServer {
     const current = this.bridge.getOutputVolume();
     this.bridge.setOutputVolume(current + delta);
     this.update({ outputVolume: this.bridge.getOutputVolume() });
+  }
+
+  async toggleRecording(): Promise<void> {
+    const callSid = this.state.activeCallSid;
+    if (!callSid) return;
+
+    if (this.state.recording.active && this.state.recording.sid) {
+      const result = await stopRecording(callSid, this.state.recording.sid);
+      if (result.ok) {
+        this.update({ recording: RECORDING_IDLE });
+      } else {
+        this.update({ error: `stop recording failed: ${result.error}` });
+      }
+    } else {
+      const result = await startRecording(callSid);
+      if (result.ok) {
+        const rec = Array.isArray(result.data) ? result.data[0] : result.data;
+        this.update({
+          recording: {
+            active: true,
+            sid: rec?.sid ?? null,
+            startedAt: Date.now(),
+          },
+        });
+      } else {
+        this.update({ error: `start recording failed: ${result.error}` });
+      }
+    }
   }
 
   getOutboundTwimlUrl(): string | null {
@@ -258,6 +299,7 @@ class VoiceServerImpl implements VoiceServer {
       activeCallSid: null,
       parkedCallSid: null,
       audioLevels: null,
+      recording: RECORDING_IDLE,
       error: null,
     });
   }

@@ -1,6 +1,6 @@
 import { useKeyboard } from "@opentui/react";
 import { colors } from "../constants";
-import type { VoiceStatus } from "../voice/voice-server";
+import type { VoiceStatus, RecordingState } from "../voice/voice-server";
 import type { AudioLevels } from "../voice/stream-bridge";
 
 interface VoiceStatusBarProps {
@@ -11,6 +11,7 @@ interface VoiceStatusBarProps {
   muted: boolean;
   outputVolume: number;
   audioLevels: AudioLevels | null;
+  recording: RecordingState;
   error: string | null;
   focused: boolean;
   onStart: () => void;
@@ -18,6 +19,7 @@ interface VoiceStatusBarProps {
   onToggleMute: () => void;
   onVolumeUp: () => void;
   onVolumeDown: () => void;
+  onToggleRecording: () => void;
   onSwap: () => void;
 }
 
@@ -55,6 +57,7 @@ export function VoiceStatusBar({
   muted,
   outputVolume,
   audioLevels,
+  recording,
   error,
   focused,
   onStart,
@@ -62,6 +65,7 @@ export function VoiceStatusBar({
   onToggleMute,
   onVolumeUp,
   onVolumeDown,
+  onToggleRecording,
   onSwap,
 }: VoiceStatusBarProps) {
   useKeyboard((key) => {
@@ -72,6 +76,8 @@ export function VoiceStatusBar({
       if (status !== "stopped") onStop();
     } else if (key.name === "m") {
       if (status === "in-call") onToggleMute();
+    } else if (key.name === "r") {
+      if (status === "in-call") onToggleRecording();
     } else if (key.name === "w") {
       if (parkedCallSid) onSwap();
     } else if (key.name === "=" || key.name === "+") {
@@ -87,6 +93,7 @@ export function VoiceStatusBar({
   if (status === "stopped" || status === "error") hints.push("s:start");
   if (status !== "stopped") hints.push("x:stop");
   if (status === "in-call") hints.push("m:mute");
+  if (status === "in-call") hints.push("r:rec");
   if (status === "in-call") hints.push("+/-:vol");
   if (parkedCallSid) hints.push("w:swap");
   const hintText = hints.length
@@ -94,7 +101,9 @@ export function VoiceStatusBar({
     : "Voice server controls (Tab to focus)";
 
   // Compose the status line as a single text.
-  const parts: string[] = [`${"\u25CF"} ${STATUS_LABELS[status]}`];
+  const parts: string[] = [];
+  if (recording.active) parts.push("\u25CF REC");
+  parts.push(`${"\u25CF"} ${STATUS_LABELS[status]}`);
   if (publicUrl) parts.push(truncate(publicUrl, 48));
   if (status === "in-call" && activeCallSid) {
     parts.push(`active: ${activeCallSid.slice(-6)}${muted ? " [MUTED]" : ""}`);
@@ -102,6 +111,7 @@ export function VoiceStatusBar({
   if (parkedCallSid) parts.push(`1 waiting: ${parkedCallSid.slice(-6)}`);
   if (error) parts.push(truncate(error, 60));
   const statusLine = parts.join("  ");
+  const statusColor = recording.active ? colors.red : STATUS_COLORS[status];
 
   const volPct = Math.round(outputVolume * 100);
   const vuWidth = 10;
@@ -124,7 +134,7 @@ export function VoiceStatusBar({
         paddingRight: 1,
       }}
     >
-      <text fg={STATUS_COLORS[status]}>{statusLine}</text>
+      <text fg={statusColor}>{statusLine}</text>
       {levelLine && <text fg={colors.cyan}>{levelLine}</text>}
       <text fg={colors.fgDark}>{hintText}</text>
     </box>

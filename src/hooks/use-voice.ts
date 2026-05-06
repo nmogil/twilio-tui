@@ -3,6 +3,7 @@ import {
   voiceServer,
   type VoiceServerState,
   type VoiceStatus,
+  type RecordingState,
 } from "../voice/voice-server";
 import type { AudioLevels } from "../voice/stream-bridge";
 
@@ -16,6 +17,7 @@ export interface UseVoiceResult {
   muted: boolean;
   outputVolume: number;
   audioLevels: AudioLevels | null;
+  recording: RecordingState;
   error: string | null;
   start: () => Promise<void>;
   stop: () => Promise<void>;
@@ -23,6 +25,7 @@ export interface UseVoiceResult {
   toggleMute: () => void;
   volumeUp: () => void;
   volumeDown: () => void;
+  toggleRecording: () => Promise<void>;
   swapToParked: () => Promise<void>;
 }
 
@@ -45,6 +48,7 @@ export function useVoice(): UseVoiceResult {
   );
   const volumeUp = useCallback(() => voiceServer.adjustVolume(0.1), []);
   const volumeDown = useCallback(() => voiceServer.adjustVolume(-0.1), []);
+  const toggleRecording = useCallback(() => voiceServer.toggleRecording(), []);
   const swapToParked = useCallback(() => voiceServer.swapToParked(), []);
 
   return {
@@ -61,6 +65,7 @@ export function useVoice(): UseVoiceResult {
     muted: state.muted,
     outputVolume: state.outputVolume,
     audioLevels: state.audioLevels,
+    recording: state.recording,
     error: state.error,
     start,
     stop,
@@ -68,6 +73,7 @@ export function useVoice(): UseVoiceResult {
     toggleMute,
     volumeUp,
     volumeDown,
+    toggleRecording,
     swapToParked,
   };
 }
