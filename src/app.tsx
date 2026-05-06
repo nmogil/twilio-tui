@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useFocus } from "./hooks/use-focus";
 import { useMessages } from "./hooks/use-messages";
 import { useCalls } from "./hooks/use-calls";
@@ -90,6 +90,13 @@ export function App() {
   });
 
   const voice = useVoice();
+
+  useEffect(() => {
+    if (process.env.TWILIO_TUI_AUTO_START === "0") return;
+    if (voice.status === "stopped") {
+      void voice.start();
+    }
+  }, []);
 
   const handleVoiceStart = useCallback(() => {
     void voice.start();
