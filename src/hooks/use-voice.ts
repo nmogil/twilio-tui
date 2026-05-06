@@ -4,6 +4,7 @@ import {
   type VoiceServerState,
   type VoiceStatus,
   type RecordingState,
+  type InboundSmsEvent,
 } from "../voice/voice-server";
 import type { AudioLevels } from "../voice/stream-bridge";
 import type { CallSession } from "../voice/call-session";
@@ -19,6 +20,7 @@ export interface UseVoiceResult {
   incomingCallSid: string | null;
   incomingFrom: string | null;
   incomingStartedAt: number | null;
+  inboundSms: InboundSmsEvent | null;
   muted: boolean;
   outputVolume: number;
   audioLevels: AudioLevels | null;
@@ -37,6 +39,7 @@ export interface UseVoiceResult {
   answerIncoming: () => void;
   rejectIncoming: () => Promise<void>;
   swapToParked: () => Promise<void>;
+  dismissSms: () => void;
 }
 
 export function useVoice(): UseVoiceResult {
@@ -64,6 +67,7 @@ export function useVoice(): UseVoiceResult {
   const answerIncoming = useCallback(() => voiceServer.answerIncoming(), []);
   const rejectIncoming = useCallback(() => voiceServer.rejectIncoming(), []);
   const swapToParked = useCallback(() => voiceServer.swapToParked(), []);
+  const dismissSms = useCallback(() => voiceServer.dismissSms(), []);
 
   return {
     status: state.status,
@@ -80,6 +84,7 @@ export function useVoice(): UseVoiceResult {
     incomingCallSid: state.incomingCallSid,
     incomingFrom: state.incomingFrom,
     incomingStartedAt: state.incomingStartedAt,
+    inboundSms: state.inboundSms,
     muted: state.muted,
     outputVolume: state.outputVolume,
     audioLevels: state.audioLevels,
@@ -98,5 +103,6 @@ export function useVoice(): UseVoiceResult {
     answerIncoming,
     rejectIncoming,
     swapToParked,
+    dismissSms,
   };
 }

@@ -21,6 +21,8 @@ export interface OriginalWebhooks {
   phoneNumber: string;
   voiceUrl: string;
   voiceMethod: string;
+  smsUrl: string;
+  smsMethod: string;
   statusCallback: string;
   statusCallbackMethod: string;
 }
@@ -58,6 +60,7 @@ export async function autoBind(publicUrl: string): Promise<BindResult> {
 
   const forceBind = process.env.TWILIO_TUI_FORCE_BIND === "1";
   const voiceInboundUrl = `${publicUrl}/voice/inbound`;
+  const smsInboundUrl = `${publicUrl}/sms/inbound`;
   const statusCallbackUrl = `${publicUrl}/voice/status`;
 
   for (const num of numbers) {
@@ -81,6 +84,8 @@ export async function autoBind(publicUrl: string): Promise<BindResult> {
       phoneNumber: num.phoneNumber,
       voiceUrl: num.voiceUrl ?? "",
       voiceMethod: num.voiceMethod ?? "POST",
+      smsUrl: num.smsUrl ?? "",
+      smsMethod: num.smsMethod ?? "POST",
       statusCallback: num.statusCallback ?? "",
       statusCallbackMethod: num.statusCallbackMethod ?? "POST",
     });
@@ -90,6 +95,8 @@ export async function autoBind(publicUrl: string): Promise<BindResult> {
       "--sid", num.sid,
       "--voice-url", voiceInboundUrl,
       "--voice-method", "POST",
+      "--sms-url", smsInboundUrl,
+      "--sms-method", "POST",
       "--status-callback", statusCallbackUrl,
       "--status-callback-method", "POST",
     ]);
@@ -112,6 +119,8 @@ export async function autoUnbind(originals: OriginalWebhooks[]): Promise<void> {
       "--sid", orig.sid,
       "--voice-url", orig.voiceUrl || "",
       "--voice-method", orig.voiceMethod,
+      "--sms-url", orig.smsUrl || "",
+      "--sms-method", orig.smsMethod,
       "--status-callback", orig.statusCallback || "",
       "--status-callback-method", orig.statusCallbackMethod,
     ];

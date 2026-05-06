@@ -56,6 +56,15 @@ export interface StatusCallbackEvent {
   timestamp: string | null;
 }
 
+export interface InboundSmsEvent {
+  messageSid: string;
+  from: string;
+  to: string;
+  body: string;
+  numMedia: number;
+  receivedAt: number;
+}
+
 export interface VoiceServerState {
   status: VoiceStatus;
   publicUrl: string | null; // https://...
@@ -66,6 +75,7 @@ export interface VoiceServerState {
   incomingCallSid: string | null;
   incomingFrom: string | null;
   incomingStartedAt: number | null;
+  inboundSms: InboundSmsEvent | null;
   muted: boolean;
   outputVolume: number;
   audioLevels: AudioLevels | null;
@@ -93,6 +103,7 @@ export interface VoiceServer {
   getActiveSession(): CallSession | null;
   getParkedSession(): CallSession | null;
   getRingingSession(): CallSession | null;
+  dismissSms(): void;
 }
 
 const RECORDING_IDLE: RecordingState = { active: false, sid: null, startedAt: null };
@@ -108,6 +119,7 @@ class VoiceServerImpl implements VoiceServer {
     incomingCallSid: null,
     incomingFrom: null,
     incomingStartedAt: null,
+    inboundSms: null,
     muted: false,
     outputVolume: 1.0,
     audioLevels: null,
@@ -288,6 +300,10 @@ class VoiceServerImpl implements VoiceServer {
     return this.state.sessions.get(this.state.incomingCallSid) ?? null;
   }
 
+  dismissSms(): void {
+    this.update({ inboundSms: null });
+  }
+
   async start(): Promise<void> {
     if (
       this.state.status === "ready" ||
@@ -428,6 +444,7 @@ class VoiceServerImpl implements VoiceServer {
       incomingCallSid: null,
       incomingFrom: null,
       incomingStartedAt: null,
+      inboundSms: null,
       audioLevels: null,
       recording: RECORDING_IDLE,
       error: null,
@@ -514,6 +531,14 @@ class VoiceServerImpl implements VoiceServer {
       return new Response("", { status: 204 });
     }
 
+    if (path === "/sms/inbound" && req.method === "POST") {
+      void this.handleInboundSmsPost(req);
+      return new Response(
+        '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+        { headers: { "content-type": "text/xml; charset=utf-8" } }
+      );
+    }
+
     if (path === "/healthz") {
       return new Response("ok", { headers: { "content-type": "text/plain" } });
     }
@@ -534,6 +559,24 @@ class VoiceServerImpl implements VoiceServer {
         timestamp: body.get("Timestamp") as string | null,
       };
       this.handleStatusCallback(event);
+    } catch {
+      // Malformed request — ignore
+    }
+  }
+
+  private async handleInboundSmsPost(req: Request): Promise<void> {
+    try {
+      const body = await req.formData();
+      const smsEvent: InboundSmsEvent = {
+        messageSid: (body.get("MessageSid") as string) ?? "",
+        from: (body.get("From") as string) ?? "",
+        to: (body.get("To") as string) ?? "",
+        body: (body.get("Body") as string) ?? "",
+        numMedia: parseInt((body.get("NumMedia") as string) || "0", 10),
+        receivedAt: Date.now(),
+      };
+      vlog("sms", `inbound from ${smsEvent.from}: ${smsEvent.body.slice(0, 50)}`);
+      this.update({ inboundSms: smsEvent });
     } catch {
       // Malformed request — ignore
     }

@@ -14,6 +14,7 @@ import { useVoice } from "./hooks/use-voice";
 import { TopBar } from "./components/top-bar";
 import { StatusBar } from "./components/status-bar";
 import { IncomingCallBanner } from "./components/incoming-call-banner";
+import { SmsNotificationBanner } from "./components/sms-notification-banner";
 import { MessagesView } from "./components/messages-view";
 import { CallsView } from "./components/calls-view";
 import { NumbersView } from "./components/numbers-view";
@@ -99,6 +100,12 @@ export function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (voice.inboundSms) {
+      refreshMessages();
+    }
+  }, [voice.inboundSms, refreshMessages]);
+
   const handleVoiceStart = useCallback(() => {
     void voice.start();
   }, [voice]);
@@ -134,6 +141,14 @@ export function App() {
   }, [voice]);
   const handleVoiceSwap = useCallback(() => {
     void voice.swapToParked();
+  }, [voice]);
+  const handleDismissSms = useCallback(() => {
+    voice.dismissSms();
+  }, [voice]);
+  const handleReplySms = useCallback(() => {
+    voice.dismissSms();
+    setActiveTab("messages");
+    setMessagesMode("compose");
   }, [voice]);
 
   const onPurchaseSuccess = useCallback(() => {
@@ -231,6 +246,14 @@ export function App() {
           startedAt={voice.incomingStartedAt}
           onAnswer={handleAnswerIncoming}
           onReject={handleRejectIncoming}
+        />
+      )}
+
+      {voice.inboundSms && (
+        <SmsNotificationBanner
+          sms={voice.inboundSms}
+          onDismiss={handleDismissSms}
+          onReply={handleReplySms}
         />
       )}
 
