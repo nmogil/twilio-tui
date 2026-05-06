@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo } from "react";
 import { useKeyboard } from "@opentui/react";
 import { colors } from "../constants";
 import { searchContacts, type Contact } from "../contacts";
+import { Keypad } from "./keypad";
 import type { TwilioPhoneNumber, FocusZone } from "../types";
 
 interface DialerPanelProps {
@@ -12,6 +13,8 @@ interface DialerPanelProps {
   onCall: (from: string, to: string, url: string) => void;
   voiceReady?: boolean;
   outboundTwimlUrl?: string | null;
+  inCall?: boolean;
+  onDtmf?: (digit: string) => void;
 }
 
 export function DialerPanel({
@@ -22,6 +25,8 @@ export function DialerPanel({
   onCall,
   voiceReady = false,
   outboundTwimlUrl = null,
+  inCall = false,
+  onDtmf,
 }: DialerPanelProps) {
   const [fromIndex, setFromIndex] = useState(0);
   const [toValue, setToValue] = useState("");
@@ -40,6 +45,21 @@ export function DialerPanel({
     if (!toValue || /^[+\d]/.test(toValue)) return [];
     return searchContacts(toValue).slice(0, 5);
   }, [toValue]);
+
+  const [lastDtmf, setLastDtmf] = useState<string | null>(null);
+
+  const handleDigit = useCallback(
+    (digit: string) => {
+      if (inCall && onDtmf) {
+        onDtmf(digit);
+        setLastDtmf(digit);
+        setTimeout(() => setLastDtmf(null), 500);
+      } else {
+        setToValue((prev) => prev + digit);
+      }
+    },
+    [inCall, onDtmf]
+  );
 
   const handleCall = useCallback(() => {
     if (calling) return;
@@ -153,12 +173,20 @@ export function DialerPanel({
         </box>
       )}
 
+      {/* Keypad */}
+      <Keypad onDigit={handleDigit} focused={toFocused} disabled={false} />
+      {lastDtmf && (
+        <text fg={colors.cyan}>DTMF: {lastDtmf}</text>
+      )}
+
       {/* Status line */}
       <box style={{ flexDirection: "row", gap: 1 }}>
         {calling && <text fg={colors.yellow}>Calling...</text>}
         {callError && <text fg={colors.red}>Error: {callError}</text>}
         {!calling && !callError && (
-          <text fg={colors.fgDark}>Ctrl+Enter to call</text>
+          <text fg={colors.fgDark}>
+            {inCall ? "0-9 *# send DTMF" : "Ctrl+Enter to call"}
+          </text>
         )}
       </box>
     </box>

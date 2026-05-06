@@ -28,6 +28,7 @@ export interface UseVoiceResult {
   volumeDown: () => void;
   toggleRecording: () => Promise<void>;
   toggleDnd: () => void;
+  sendDtmf: (digit: string) => void;
   swapToParked: () => Promise<void>;
 }
 
@@ -52,6 +53,7 @@ export function useVoice(): UseVoiceResult {
   const volumeDown = useCallback(() => voiceServer.adjustVolume(-0.1), []);
   const toggleRecording = useCallback(() => voiceServer.toggleRecording(), []);
   const toggleDnd = useCallback(() => voiceServer.toggleDnd(), []);
+  const sendDtmf = useCallback((digit: string) => voiceServer.sendDtmf(digit), []);
   const swapToParked = useCallback(() => voiceServer.swapToParked(), []);
 
   return {
@@ -79,6 +81,7 @@ export function useVoice(): UseVoiceResult {
     volumeDown,
     toggleRecording,
     toggleDnd,
+    sendDtmf,
     swapToParked,
   };
 }

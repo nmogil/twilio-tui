@@ -119,6 +119,12 @@ export function App() {
   const handleVoiceToggleDnd = useCallback(() => {
     voice.toggleDnd();
   }, [voice]);
+  const handleVoiceDtmf = useCallback(
+    (digit: string) => {
+      voice.sendDtmf(digit);
+    },
+    [voice]
+  );
   const handleVoiceSwap = useCallback(() => {
     void voice.swapToParked();
   }, [voice]);
@@ -256,6 +262,7 @@ export function App() {
           onVoiceVolumeDown={handleVoiceVolumeDown}
           onVoiceToggleRecording={handleVoiceToggleRecording}
           onVoiceToggleDnd={handleVoiceToggleDnd}
+          onVoiceDtmf={handleVoiceDtmf}
           onVoiceSwap={handleVoiceSwap}
         />
       ) : activeTab === "numbers" ? (

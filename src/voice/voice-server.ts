@@ -59,6 +59,7 @@ export interface VoiceServer {
   adjustVolume(delta: number): void;
   toggleRecording(): Promise<void>;
   toggleDnd(): void;
+  sendDtmf(digit: string): void;
   swapToParked(): Promise<void>;
   getOutboundTwimlUrl(): string | null;
   getInboundTwimlUrl(): string | null;
@@ -182,6 +183,11 @@ class VoiceServerImpl implements VoiceServer {
 
   toggleDnd(): void {
     this.update({ dndEnabled: !this.state.dndEnabled });
+  }
+
+  sendDtmf(digit: string): void {
+    if (this.state.status !== "in-call") return;
+    this.bridge.sendDtmf(digit);
   }
 
   getOutboundTwimlUrl(): string | null {

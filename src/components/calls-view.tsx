@@ -39,6 +39,7 @@ interface CallsViewProps {
   onVoiceVolumeDown: () => void;
   onVoiceToggleRecording: () => void;
   onVoiceToggleDnd: () => void;
+  onVoiceDtmf: (digit: string) => void;
   onVoiceSwap: () => void;
 }
 
@@ -72,6 +73,7 @@ export function CallsView({
   onVoiceVolumeDown,
   onVoiceToggleRecording,
   onVoiceToggleDnd,
+  onVoiceDtmf,
   onVoiceSwap,
 }: CallsViewProps) {
   const voiceReady = voiceStatus === "ready" || voiceStatus === "in-call";
@@ -208,6 +210,8 @@ export function CallsView({
           onCall={handleCall}
           voiceReady={voiceReady}
           outboundTwimlUrl={outboundTwimlUrl}
+          inCall={voiceStatus === "in-call"}
+          onDtmf={onVoiceDtmf}
         />
       </box>
     </box>

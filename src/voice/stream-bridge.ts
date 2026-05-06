@@ -13,6 +13,7 @@
 import type { ServerWebSocket } from "bun";
 import { AudioDevice } from "./audio-device";
 import { muLawDecodeSample, muLawEncodeSample } from "./mulaw";
+import { generateDtmfFrames } from "./dtmf";
 import { vlog, vlogReset } from "./log";
 
 export type SessionEndReason = "stop" | "ws-close" | "audio-error" | "swap";
@@ -145,6 +146,23 @@ export class StreamBridge {
       outputPeak: this.outputPeak,
       outputVolume: this.outputVolume,
     };
+  }
+
+  sendDtmf(digit: string): void {
+    if (!this.active) return;
+    const frames = generateDtmfFrames(digit);
+    const ws = this.active.ws;
+    const streamSid = this.active.streamSid;
+    for (const frame of frames) {
+      const payload = Buffer.from(frame).toString("base64");
+      try {
+        ws.send(JSON.stringify({ event: "media", streamSid, media: { payload } }));
+      } catch {
+        break;
+      }
+    }
+    this.audio.writeOutgoing(frames[0]!);
+    vlog("bridge", `dtmf sent: ${digit}`);
   }
 
   // Mark a SID as "this one is currently parked", so when its
