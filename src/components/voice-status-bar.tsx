@@ -12,6 +12,7 @@ interface VoiceStatusBarProps {
   outputVolume: number;
   audioLevels: AudioLevels | null;
   recording: RecordingState;
+  dndEnabled: boolean;
   error: string | null;
   focused: boolean;
   onStart: () => void;
@@ -20,6 +21,7 @@ interface VoiceStatusBarProps {
   onVolumeUp: () => void;
   onVolumeDown: () => void;
   onToggleRecording: () => void;
+  onToggleDnd: () => void;
   onSwap: () => void;
 }
 
@@ -58,6 +60,7 @@ export function VoiceStatusBar({
   outputVolume,
   audioLevels,
   recording,
+  dndEnabled,
   error,
   focused,
   onStart,
@@ -66,6 +69,7 @@ export function VoiceStatusBar({
   onVolumeUp,
   onVolumeDown,
   onToggleRecording,
+  onToggleDnd,
   onSwap,
 }: VoiceStatusBarProps) {
   useKeyboard((key) => {
@@ -78,6 +82,8 @@ export function VoiceStatusBar({
       if (status === "in-call") onToggleMute();
     } else if (key.name === "r") {
       if (status === "in-call") onToggleRecording();
+    } else if (key.name === "d") {
+      if (status !== "stopped") onToggleDnd();
     } else if (key.name === "w") {
       if (parkedCallSid) onSwap();
     } else if (key.name === "=" || key.name === "+") {
@@ -92,6 +98,7 @@ export function VoiceStatusBar({
   const hints: string[] = [];
   if (status === "stopped" || status === "error") hints.push("s:start");
   if (status !== "stopped") hints.push("x:stop");
+  if (status !== "stopped") hints.push("d:dnd");
   if (status === "in-call") hints.push("m:mute");
   if (status === "in-call") hints.push("r:rec");
   if (status === "in-call") hints.push("+/-:vol");
@@ -102,6 +109,7 @@ export function VoiceStatusBar({
 
   // Compose the status line as a single text.
   const parts: string[] = [];
+  if (dndEnabled) parts.push("\u25D0 DND");
   if (recording.active) parts.push("\u25CF REC");
   parts.push(`${"\u25CF"} ${STATUS_LABELS[status]}`);
   if (publicUrl) parts.push(truncate(publicUrl, 48));
@@ -111,7 +119,7 @@ export function VoiceStatusBar({
   if (parkedCallSid) parts.push(`1 waiting: ${parkedCallSid.slice(-6)}`);
   if (error) parts.push(truncate(error, 60));
   const statusLine = parts.join("  ");
-  const statusColor = recording.active ? colors.red : STATUS_COLORS[status];
+  const statusColor = recording.active ? colors.red : dndEnabled ? colors.yellow : STATUS_COLORS[status];
 
   const volPct = Math.round(outputVolume * 100);
   const vuWidth = 10;

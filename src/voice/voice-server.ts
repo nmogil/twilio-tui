@@ -13,6 +13,7 @@ import { StreamBridge, type WsData, type AudioLevels } from "./stream-bridge";
 import { createCloudflaredTunnel, type Tunnel } from "./tunnel";
 import {
   twimlConnectStream,
+  twimlDnd,
   twimlParkConference,
   twimlReject,
   DEFAULT_HOLD_MUSIC_TWIML_URL,
@@ -44,6 +45,7 @@ export interface VoiceServerState {
   outputVolume: number;
   audioLevels: AudioLevels | null;
   recording: RecordingState;
+  dndEnabled: boolean;
   error: string | null;
 }
 
@@ -56,6 +58,7 @@ export interface VoiceServer {
   setOutputVolume(v: number): void;
   adjustVolume(delta: number): void;
   toggleRecording(): Promise<void>;
+  toggleDnd(): void;
   swapToParked(): Promise<void>;
   getOutboundTwimlUrl(): string | null;
   getInboundTwimlUrl(): string | null;
@@ -74,6 +77,7 @@ class VoiceServerImpl implements VoiceServer {
     outputVolume: 1.0,
     audioLevels: null,
     recording: RECORDING_IDLE,
+    dndEnabled: false,
     error: null,
   };
   private subscribers = new Set<(s: VoiceServerState) => void>();
@@ -174,6 +178,10 @@ class VoiceServerImpl implements VoiceServer {
         this.update({ error: `start recording failed: ${result.error}` });
       }
     }
+  }
+
+  toggleDnd(): void {
+    this.update({ dndEnabled: !this.state.dndEnabled });
   }
 
   getOutboundTwimlUrl(): string | null {
@@ -355,6 +363,12 @@ class VoiceServerImpl implements VoiceServer {
     }
 
     if (path === "/voice/inbound" || path === "/voice/outbound") {
+      if (path === "/voice/inbound" && this.state.dndEnabled) {
+        const xml = twimlDnd();
+        return new Response(xml, {
+          headers: { "content-type": "text/xml; charset=utf-8" },
+        });
+      }
       const wsHost = this.state.wsPublicHost;
       if (!wsHost) {
         return new Response("voice not ready", { status: 503 });

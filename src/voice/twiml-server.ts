@@ -30,6 +30,11 @@ export function twimlReject(): string {
   return `<?xml version="1.0" encoding="UTF-8"?><Response><Reject reason="busy"/></Response>`;
 }
 
+// DND mode — politely reject with a message then hang up.
+export function twimlDnd(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say voice="alice">The person you are trying to reach is unavailable. Please try again later.</Say><Hangup/></Response>`;
+}
+
 // Hold music for the conference waitUrl. Twilio's hold music demo TwiML.
 export const DEFAULT_HOLD_MUSIC_TWIML_URL =
   "http://twimlets.com/holdmusic?Bucket=com.twilio.music.classical";

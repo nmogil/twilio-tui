@@ -30,6 +30,7 @@ interface CallsViewProps {
   voiceOutputVolume: number;
   voiceAudioLevels: AudioLevels | null;
   voiceRecording: RecordingState;
+  voiceDndEnabled: boolean;
   voiceError: string | null;
   onVoiceStart: () => void;
   onVoiceStop: () => void;
@@ -37,6 +38,7 @@ interface CallsViewProps {
   onVoiceVolumeUp: () => void;
   onVoiceVolumeDown: () => void;
   onVoiceToggleRecording: () => void;
+  onVoiceToggleDnd: () => void;
   onVoiceSwap: () => void;
 }
 
@@ -61,6 +63,7 @@ export function CallsView({
   voiceOutputVolume,
   voiceAudioLevels,
   voiceRecording,
+  voiceDndEnabled,
   voiceError,
   onVoiceStart,
   onVoiceStop,
@@ -68,6 +71,7 @@ export function CallsView({
   onVoiceVolumeUp,
   onVoiceVolumeDown,
   onVoiceToggleRecording,
+  onVoiceToggleDnd,
   onVoiceSwap,
 }: CallsViewProps) {
   const voiceReady = voiceStatus === "ready" || voiceStatus === "in-call";
@@ -157,6 +161,7 @@ export function CallsView({
         outputVolume={voiceOutputVolume}
         audioLevels={voiceAudioLevels}
         recording={voiceRecording}
+        dndEnabled={voiceDndEnabled}
         error={voiceError}
         focused={zone === "voice-control"}
         onStart={onVoiceStart}
@@ -165,6 +170,7 @@ export function CallsView({
         onVolumeUp={onVoiceVolumeUp}
         onVolumeDown={onVoiceVolumeDown}
         onToggleRecording={onVoiceToggleRecording}
+        onToggleDnd={onVoiceToggleDnd}
         onSwap={onVoiceSwap}
       />
       <box style={{ flexDirection: "row", flexGrow: 1 }}>

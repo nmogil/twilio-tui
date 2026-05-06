@@ -18,6 +18,7 @@ export interface UseVoiceResult {
   outputVolume: number;
   audioLevels: AudioLevels | null;
   recording: RecordingState;
+  dndEnabled: boolean;
   error: string | null;
   start: () => Promise<void>;
   stop: () => Promise<void>;
@@ -26,6 +27,7 @@ export interface UseVoiceResult {
   volumeUp: () => void;
   volumeDown: () => void;
   toggleRecording: () => Promise<void>;
+  toggleDnd: () => void;
   swapToParked: () => Promise<void>;
 }
 
@@ -49,6 +51,7 @@ export function useVoice(): UseVoiceResult {
   const volumeUp = useCallback(() => voiceServer.adjustVolume(0.1), []);
   const volumeDown = useCallback(() => voiceServer.adjustVolume(-0.1), []);
   const toggleRecording = useCallback(() => voiceServer.toggleRecording(), []);
+  const toggleDnd = useCallback(() => voiceServer.toggleDnd(), []);
   const swapToParked = useCallback(() => voiceServer.swapToParked(), []);
 
   return {
@@ -66,6 +69,7 @@ export function useVoice(): UseVoiceResult {
     outputVolume: state.outputVolume,
     audioLevels: state.audioLevels,
     recording: state.recording,
+    dndEnabled: state.dndEnabled,
     error: state.error,
     start,
     stop,
@@ -74,6 +78,7 @@ export function useVoice(): UseVoiceResult {
     volumeUp,
     volumeDown,
     toggleRecording,
+    toggleDnd,
     swapToParked,
   };
 }
