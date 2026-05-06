@@ -13,6 +13,7 @@ import { StreamBridge, type WsData, type AudioLevels } from "./stream-bridge";
 import { vlog } from "./log";
 import { createCloudflaredTunnel, type Tunnel } from "./tunnel";
 import { createNgrokTunnel } from "./ngrok-tunnel";
+import { autoBind, autoUnbind, type OriginalWebhooks } from "./auto-bind";
 import {
   twimlConnectStream,
   twimlDnd,
@@ -122,6 +123,7 @@ class VoiceServerImpl implements VoiceServer {
   private port =
     Number(process.env.TWILIO_TUI_VOICE_PORT ?? "") || VOICE_DEFAULT_PORT;
   private signalHandlerInstalled = false;
+  private originalWebhooks: OriginalWebhooks[] = [];
 
   constructor() {
     this.bridge.on("sessionStarted", (s) => {
@@ -344,6 +346,17 @@ class VoiceServerImpl implements VoiceServer {
         wsPublicHost: wsHost,
         error: null,
       });
+
+      if (process.env.TWILIO_TUI_SKIP_AUTOBIND !== "1") {
+        const bindResult = await autoBind(publicUrl);
+        this.originalWebhooks = bindResult.originals;
+        if (bindResult.bound.length > 0) {
+          vlog("bind", `auto-bound ${bindResult.bound.length} number(s)`);
+        }
+        if (bindResult.errors.length > 0) {
+          vlog("bind", `bind errors: ${bindResult.errors.map((e) => e.error).join(", ")}`);
+        }
+      }
     } catch (err) {
       this.update({
         status: "error",
@@ -367,6 +380,15 @@ class VoiceServerImpl implements VoiceServer {
   }
 
   async stop(): Promise<void> {
+    if (this.originalWebhooks.length > 0 && process.env.TWILIO_TUI_RESTORE_ON_EXIT !== "0") {
+      try {
+        await autoUnbind(this.originalWebhooks);
+      } catch {
+        /* ignore */
+      }
+      this.originalWebhooks = [];
+    }
+
     try {
       this.server?.stop(true);
     } catch {
