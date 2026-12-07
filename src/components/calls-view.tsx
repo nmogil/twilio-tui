@@ -4,7 +4,8 @@ import { DialerPanel } from "./dialer-panel";
 import { VoiceStatusBar } from "./voice-status-bar";
 import { HOLD_MUSIC_TWIML } from "../constants";
 import type { TwilioCall, TwilioPhoneNumber, FocusZone, CallUpdateParams } from "../types";
-import type { VoiceStatus } from "../voice/voice-server";
+import type { VoiceStatus, RecordingState } from "../voice/voice-server";
+import type { AudioLevels } from "../voice/stream-bridge";
 
 const ACTIVE_STATUSES = new Set(["ringing", "in-progress", "queued"]);
 
@@ -26,10 +27,19 @@ interface CallsViewProps {
   voiceActiveCallSid: string | null;
   voiceParkedCallSid: string | null;
   voiceMuted: boolean;
+  voiceOutputVolume: number;
+  voiceAudioLevels: AudioLevels | null;
+  voiceRecording: RecordingState;
+  voiceDndEnabled: boolean;
   voiceError: string | null;
   onVoiceStart: () => void;
   onVoiceStop: () => void;
   onVoiceToggleMute: () => void;
+  onVoiceVolumeUp: () => void;
+  onVoiceVolumeDown: () => void;
+  onVoiceToggleRecording: () => void;
+  onVoiceToggleDnd: () => void;
+  onVoiceDtmf: (digit: string) => void;
   onVoiceSwap: () => void;
 }
 
@@ -51,10 +61,19 @@ export function CallsView({
   voiceActiveCallSid,
   voiceParkedCallSid,
   voiceMuted,
+  voiceOutputVolume,
+  voiceAudioLevels,
+  voiceRecording,
+  voiceDndEnabled,
   voiceError,
   onVoiceStart,
   onVoiceStop,
   onVoiceToggleMute,
+  onVoiceVolumeUp,
+  onVoiceVolumeDown,
+  onVoiceToggleRecording,
+  onVoiceToggleDnd,
+  onVoiceDtmf,
   onVoiceSwap,
 }: CallsViewProps) {
   const voiceReady = voiceStatus === "ready" || voiceStatus === "in-call";
@@ -133,6 +152,16 @@ export function CallsView({
     [onUpdateCall, updatingCall]
   );
 
+  const handleRedial = useCallback(
+    (number: string) => {
+      if (calling || !voiceReady) return;
+      const from = phoneNumbers[0]?.phoneNumber ?? "";
+      if (!from || !outboundTwimlUrl) return;
+      onCall(from, number, outboundTwimlUrl);
+    },
+    [calling, voiceReady, phoneNumbers, outboundTwimlUrl, onCall]
+  );
+
   return (
     <box style={{ flexDirection: "column", flexGrow: 1 }}>
       <VoiceStatusBar
@@ -141,11 +170,19 @@ export function CallsView({
         activeCallSid={voiceActiveCallSid}
         parkedCallSid={voiceParkedCallSid}
         muted={voiceMuted}
+        outputVolume={voiceOutputVolume}
+        audioLevels={voiceAudioLevels}
+        recording={voiceRecording}
+        dndEnabled={voiceDndEnabled}
         error={voiceError}
         focused={zone === "voice-control"}
         onStart={onVoiceStart}
         onStop={onVoiceStop}
         onToggleMute={onVoiceToggleMute}
+        onVolumeUp={onVoiceVolumeUp}
+        onVolumeDown={onVoiceVolumeDown}
+        onToggleRecording={onVoiceToggleRecording}
+        onToggleDnd={onVoiceToggleDnd}
         onSwap={onVoiceSwap}
       />
       <box style={{ flexDirection: "row", flexGrow: 1 }}>
@@ -160,6 +197,7 @@ export function CallsView({
           onEndCall={handleEndCall}
           onHoldCall={handleHoldCall}
           onResumeCall={handleResumeCall}
+          onRedial={handleRedial}
           bridgedCallSid={voiceActiveCallSid}
           muted={voiceMuted}
           onToggleMute={onVoiceToggleMute}
@@ -172,6 +210,8 @@ export function CallsView({
           onCall={handleCall}
           voiceReady={voiceReady}
           outboundTwimlUrl={outboundTwimlUrl}
+          inCall={voiceStatus === "in-call"}
+          onDtmf={onVoiceDtmf}
         />
       </box>
     </box>

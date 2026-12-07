@@ -1,4 +1,5 @@
 import { colors } from "../constants";
+import { displayName } from "../contacts";
 import type { Conversation } from "../types";
 
 interface ConversationRowProps {
@@ -38,7 +39,7 @@ export function ConversationRow({ conversation, selected }: ConversationRowProps
       }}
     >
       <text fg={arrowColor}>{arrow}</text>
-      <text fg={colors.fg}>{contactNumber.padEnd(15)}</text>
+      <text fg={colors.fg}>{displayName(contactNumber).padEnd(15)}</text>
       <text fg={colors.fgDark}>({messageCount})</text>
       <text fg={colors.fgDark}>{date}</text>
       <text fg={colors.fg}>{body}</text>

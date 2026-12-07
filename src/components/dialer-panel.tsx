@@ -1,6 +1,8 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useKeyboard } from "@opentui/react";
 import { colors } from "../constants";
+import { searchContacts, type Contact } from "../contacts";
+import { Keypad } from "./keypad";
 import type { TwilioPhoneNumber, FocusZone } from "../types";
 
 interface DialerPanelProps {
@@ -11,6 +13,8 @@ interface DialerPanelProps {
   onCall: (from: string, to: string, url: string) => void;
   voiceReady?: boolean;
   outboundTwimlUrl?: string | null;
+  inCall?: boolean;
+  onDtmf?: (digit: string) => void;
 }
 
 export function DialerPanel({
@@ -21,10 +25,13 @@ export function DialerPanel({
   onCall,
   voiceReady = false,
   outboundTwimlUrl = null,
+  inCall = false,
+  onDtmf,
 }: DialerPanelProps) {
   const [fromIndex, setFromIndex] = useState(0);
   const [toValue, setToValue] = useState("");
   const [urlValue, setUrlValue] = useState("");
+  const [suggestIndex, setSuggestIndex] = useState(0);
 
   const fromFocused = zone === "dialer-from";
   const toFocused = zone === "dialer-to";
@@ -33,6 +40,26 @@ export function DialerPanel({
 
   const effectiveUrl =
     voiceReady && outboundTwimlUrl ? outboundTwimlUrl : urlValue;
+
+  const suggestions = useMemo((): Contact[] => {
+    if (!toValue || /^[+\d]/.test(toValue)) return [];
+    return searchContacts(toValue).slice(0, 5);
+  }, [toValue]);
+
+  const [lastDtmf, setLastDtmf] = useState<string | null>(null);
+
+  const handleDigit = useCallback(
+    (digit: string) => {
+      if (inCall && onDtmf) {
+        onDtmf(digit);
+        setLastDtmf(digit);
+        setTimeout(() => setLastDtmf(null), 500);
+      } else {
+        setToValue((prev) => prev + digit);
+      }
+    },
+    [inCall, onDtmf]
+  );
 
   const handleCall = useCallback(() => {
     if (calling) return;
@@ -43,6 +70,17 @@ export function DialerPanel({
   useKeyboard((key) => {
     if (key.name === "return" && key.ctrl) {
       handleCall();
+    }
+    if (toFocused && suggestions.length > 0) {
+      if (key.name === "down") {
+        setSuggestIndex((i) => Math.min(suggestions.length - 1, i + 1));
+      } else if (key.name === "up") {
+        setSuggestIndex((i) => Math.max(0, i - 1));
+      } else if (key.name === "tab") {
+        const s = suggestions[suggestIndex];
+        if (s) setToValue(s.phone);
+        setSuggestIndex(0);
+      }
     }
   });
 
@@ -89,14 +127,27 @@ export function DialerPanel({
       <box style={{ flexDirection: "column" }}>
         <text fg={colors.fgDark}>To:</text>
         <input
-          placeholder="+1234567890"
+          placeholder="+1234567890 or contact name"
           value={toValue}
           focused={toFocused}
-          onInput={setToValue}
+          onInput={(v) => { setToValue(v); setSuggestIndex(0); }}
           backgroundColor={colors.bgDark}
           textColor={colors.fg}
           focusedBackgroundColor={colors.bgHighlight}
         />
+        {toFocused && suggestions.length > 0 && (
+          <box style={{ flexDirection: "column" }}>
+            {suggestions.map((s, i) => (
+              <text
+                key={s.phone}
+                fg={i === suggestIndex ? colors.blue : colors.fg}
+              >
+                {i === suggestIndex ? "▸ " : "  "}{s.name} ({s.phone})
+              </text>
+            ))}
+            <text fg={colors.fgDark}>↑/↓ Tab to select</text>
+          </box>
+        )}
       </box>
 
       {/* TwiML URL — hidden when voice bridge is active */}
@@ -122,12 +173,20 @@ export function DialerPanel({
         </box>
       )}
 
+      {/* Keypad */}
+      <Keypad onDigit={handleDigit} focused={toFocused} disabled={false} />
+      {lastDtmf && (
+        <text fg={colors.cyan}>DTMF: {lastDtmf}</text>
+      )}
+
       {/* Status line */}
       <box style={{ flexDirection: "row", gap: 1 }}>
         {calling && <text fg={colors.yellow}>Calling...</text>}
         {callError && <text fg={colors.red}>Error: {callError}</text>}
         {!calling && !callError && (
-          <text fg={colors.fgDark}>Ctrl+Enter to call</text>
+          <text fg={colors.fgDark}>
+            {inCall ? "0-9 *# send DTMF" : "Ctrl+Enter to call"}
+          </text>
         )}
       </box>
     </box>

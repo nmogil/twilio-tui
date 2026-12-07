@@ -18,6 +18,7 @@
 // `ffmpeg -f avfoundation -list_devices true -i ""`).
 
 import { vlog } from "./log";
+import { loadConfig } from "../config";
 
 type Listener<A extends unknown[]> = (...args: A) => void;
 
@@ -27,6 +28,45 @@ export interface AudioDeviceEvents {
   incoming: [frame: Uint8Array];
   error: [err: Error];
   exit: [which: AudioProcessName, code: number | null];
+}
+
+export interface AudioDeviceInfo {
+  index: string;
+  name: string;
+  type: "audio" | "video";
+}
+
+export async function listAudioDevices(): Promise<AudioDeviceInfo[]> {
+  try {
+    const proc = Bun.spawn({
+      cmd: ["ffmpeg", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const stderr = await new Response(proc.stderr).text();
+    await proc.exited;
+
+    const devices: AudioDeviceInfo[] = [];
+    let inAudioSection = false;
+    for (const line of stderr.split("\n")) {
+      if (line.includes("AVFoundation audio devices:")) {
+        inAudioSection = true;
+        continue;
+      }
+      if (line.includes("AVFoundation video devices:")) {
+        inAudioSection = false;
+        continue;
+      }
+      if (!inAudioSection) continue;
+      const match = line.match(/\[(\d+)\]\s+(.+)/);
+      if (match) {
+        devices.push({ index: match[1], name: match[2].trim(), type: "audio" });
+      }
+    }
+    return devices;
+  } catch {
+    return [];
+  }
 }
 
 const FRAME_BYTES = 160; // 20 ms @ 8000Hz μ-law mono
@@ -101,7 +141,10 @@ export class AudioDevice {
   }
 
   private async startInternal(): Promise<void> {
-    const audioInput = process.env.TWILIO_TUI_AUDIO_INPUT ?? ":default";
+    const config = loadConfig();
+    const configuredInput = config.audio?.inputDevice;
+    const audioInput = process.env.TWILIO_TUI_AUDIO_INPUT
+      ?? (configuredInput ? `:${configuredInput}` : ":default");
 
     vlog("audio", "spawning ffplay playback");
     // Playback: ffplay reads raw μ-law from stdin and plays it to the

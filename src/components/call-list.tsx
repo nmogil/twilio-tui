@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useKeyboard } from "@opentui/react";
 import { CallRow } from "./call-row";
 import { colors } from "../constants";
+import { addContact, findContact } from "../contacts";
 import type { TwilioCall } from "../types";
 
 const ACTIVE_STATUSES = new Set(["ringing", "in-progress", "queued"]);
@@ -16,6 +18,7 @@ interface CallListProps {
   onEndCall?: (sid: string) => void;
   onHoldCall?: (sid: string) => void;
   onResumeCall?: (sid: string) => void;
+  onRedial?: (number: string) => void;
   bridgedCallSid?: string | null;
   muted?: boolean;
   onToggleMute?: () => void;
@@ -32,10 +35,12 @@ export function CallList({
   onEndCall,
   onHoldCall,
   onResumeCall,
+  onRedial,
   bridgedCallSid = null,
   muted = false,
   onToggleMute,
 }: CallListProps) {
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const selectedCall = calls[selectedIndex] ?? null;
   const selectedIsActive = selectedCall
     ? ACTIVE_STATUSES.has(selectedCall.status)
@@ -63,6 +68,20 @@ export function CallList({
       selectedCall.sid === bridgedCallSid
     ) {
       onToggleMute?.();
+    } else if (key.name === "d" && selectedCall && !selectedIsActive) {
+      const target = selectedCall.direction === "inbound"
+        ? selectedCall.from
+        : selectedCall.to;
+      onRedial?.(target);
+    } else if (key.name === "c" && selectedCall) {
+      const number = selectedCall.direction === "inbound"
+        ? selectedCall.from
+        : selectedCall.to;
+      if (!findContact(number)) {
+        addContact({ name: number, phone: number });
+        setSavedMsg(`Saved ${number}`);
+        setTimeout(() => setSavedMsg(null), 2000);
+      }
     }
   });
 
@@ -151,11 +170,15 @@ export function CallList({
           </box>
         ))}
       </scrollbox>
-      {focused && selectedIsActive && (
+      {focused && selectedCall && (
         <text fg={colors.fgDark}>
-          {selectedCall && bridgedCallSid && selectedCall.sid === bridgedCallSid
-            ? `e:end | h:hold/resume | m:mute${muted ? " [MUTED]" : ""}`
-            : "e:end | h:hold/resume"}
+          {savedMsg
+            ? savedMsg
+            : selectedIsActive
+              ? (bridgedCallSid && selectedCall.sid === bridgedCallSid
+                  ? `e:end | h:hold/resume | m:mute${muted ? " [MUTED]" : ""}`
+                  : "e:end | h:hold/resume")
+              : "d:redial | c:save contact"}
         </text>
       )}
     </box>

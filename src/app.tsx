@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useFocus } from "./hooks/use-focus";
 import { useMessages } from "./hooks/use-messages";
 import { useCalls } from "./hooks/use-calls";
@@ -13,6 +13,8 @@ import { useSwitchProfile } from "./hooks/use-switch-profile";
 import { useVoice } from "./hooks/use-voice";
 import { TopBar } from "./components/top-bar";
 import { StatusBar } from "./components/status-bar";
+import { IncomingCallBanner } from "./components/incoming-call-banner";
+import { SmsNotificationBanner } from "./components/sms-notification-banner";
 import { MessagesView } from "./components/messages-view";
 import { CallsView } from "./components/calls-view";
 import { NumbersView } from "./components/numbers-view";
@@ -91,6 +93,19 @@ export function App() {
 
   const voice = useVoice();
 
+  useEffect(() => {
+    if (process.env.TWILIO_TUI_AUTO_START === "0") return;
+    if (voice.status === "stopped") {
+      void voice.start();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (voice.inboundSms) {
+      refreshMessages();
+    }
+  }, [voice.inboundSms, refreshMessages]);
+
   const handleVoiceStart = useCallback(() => {
     void voice.start();
   }, [voice]);
@@ -100,8 +115,40 @@ export function App() {
   const handleVoiceToggleMute = useCallback(() => {
     voice.toggleMute();
   }, [voice]);
+  const handleVoiceVolumeUp = useCallback(() => {
+    voice.volumeUp();
+  }, [voice]);
+  const handleVoiceVolumeDown = useCallback(() => {
+    voice.volumeDown();
+  }, [voice]);
+  const handleVoiceToggleRecording = useCallback(() => {
+    void voice.toggleRecording();
+  }, [voice]);
+  const handleVoiceToggleDnd = useCallback(() => {
+    voice.toggleDnd();
+  }, [voice]);
+  const handleVoiceDtmf = useCallback(
+    (digit: string) => {
+      voice.sendDtmf(digit);
+    },
+    [voice]
+  );
+  const handleAnswerIncoming = useCallback(() => {
+    voice.answerIncoming();
+  }, [voice]);
+  const handleRejectIncoming = useCallback(() => {
+    void voice.rejectIncoming();
+  }, [voice]);
   const handleVoiceSwap = useCallback(() => {
     void voice.swapToParked();
+  }, [voice]);
+  const handleDismissSms = useCallback(() => {
+    voice.dismissSms();
+  }, [voice]);
+  const handleReplySms = useCallback(() => {
+    voice.dismissSms();
+    setActiveTab("messages");
+    setMessagesMode("compose");
   }, [voice]);
 
   const onPurchaseSuccess = useCallback(() => {
@@ -193,6 +240,23 @@ export function App() {
         onTabChange={setActiveTab}
       />
 
+      {voice.incomingCallSid && voice.incomingFrom && voice.incomingStartedAt && (
+        <IncomingCallBanner
+          from={voice.incomingFrom}
+          startedAt={voice.incomingStartedAt}
+          onAnswer={handleAnswerIncoming}
+          onReject={handleRejectIncoming}
+        />
+      )}
+
+      {voice.inboundSms && (
+        <SmsNotificationBanner
+          sms={voice.inboundSms}
+          onDismiss={handleDismissSms}
+          onReply={handleReplySms}
+        />
+      )}
+
       {activeTab === "messages" ? (
         <MessagesView
           messages={messages}
@@ -225,10 +289,19 @@ export function App() {
           voiceActiveCallSid={voice.activeCallSid}
           voiceParkedCallSid={voice.parkedCallSid}
           voiceMuted={voice.muted}
+          voiceOutputVolume={voice.outputVolume}
+          voiceAudioLevels={voice.audioLevels}
+          voiceRecording={voice.recording}
+          voiceDndEnabled={voice.dndEnabled}
           voiceError={voice.error}
           onVoiceStart={handleVoiceStart}
           onVoiceStop={handleVoiceStop}
           onVoiceToggleMute={handleVoiceToggleMute}
+          onVoiceVolumeUp={handleVoiceVolumeUp}
+          onVoiceVolumeDown={handleVoiceVolumeDown}
+          onVoiceToggleRecording={handleVoiceToggleRecording}
+          onVoiceToggleDnd={handleVoiceToggleDnd}
+          onVoiceDtmf={handleVoiceDtmf}
           onVoiceSwap={handleVoiceSwap}
         />
       ) : activeTab === "numbers" ? (
